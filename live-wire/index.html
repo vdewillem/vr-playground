@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LIVE WIRE — VR Buzz Wire</title>
+<meta name="claude:search" content="LIVE WIRE is a WebXR virtual reality buzz wire game (wire loop game, steady hand game, zenuwspiraal). You hold a wand with a metal ring and guide it along a twisting copper wire without touching it, across five levels with lives, a timer and best times. It runs room-scale in a VR headset and has a mouse preview mode on desktop, in a dark blue hall with glowing wire.">
+<style>
+/* Plan: full-screen 3D canvas, dark deep-blue hall, copper wire, cyan accents; thin overlay UI on top. */
+:root{--bg:#06111c;--ink:#e6f4ff;--dim:#8fb0c8;--acc:#3fe0ff;--warn:#ff9a3c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+button{font:inherit;color:var(--ink);background:rgba(20,48,70,.85);border:1px solid #2c6a88;border-radius:8px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#top{position:fixed;left:0;right:0;top:0;padding:14px 18px;display:flex;gap:14px;align-items:flex-start;justify-content:space-between;pointer-events:none}
+#top h1{margin:0;font-size:20px;letter-spacing:.18em;font-weight:700}
+#top p{margin:4px 0 0;color:var(--dim);max-width:46ch;font-size:13px}
+#vr{pointer-events:auto;background:var(--acc);color:#02222c;border:0;font-weight:700;letter-spacing:.08em;padding:12px 20px;white-space:nowrap}
+#vr[disabled]{background:#24424f;color:var(--dim);cursor:default}
+</style>
+<div id="top">
+  <div>
+    <h1>LIVE WIRE</h1>
+    <p id="hint">Guide the ring along the wire from the green end to the other green end. Don't touch the copper.</p>
+  </div>
+  <button id="vr" disabled>CHECKING VR…</button>
+</div>
+<style>
+#bar{position:fixed;left:0;right:0;bottom:0;padding:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+#bar span{align-self:center;color:var(--dim);font-size:12px;margin-left:10px}
+</style>
+<div id="bar">
+  <button id="bPrev">◀ Prev (P)</button>
+  <button id="bRetry">↻ Retry (R)</button>
+  <button id="bNext">Next ▶ (N)</button>
+  <span id="mode"></span>
+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+/* ---------- constants & levels ---------- */
+const N = 600, SAFE = 24, WIN = 45, WIRE_R = 0.005, RING_T = 0.004, TABLE_Y = 0.8, MAX_LIVES = 3;
+const helix = [];
+for (let i = 0; i <= 24; i++) { const u = i / 24, a = u * Math.PI * 6; helix.push([-0.3 + 0.6 * u, 1.25 + 0.09 * Math.cos(a), 0.09 * Math.sin(a)]); }
+const long = [];
+for (let i = 0; i <= 16; i++) { const u = i / 16; long.push([-0.8 + 1.6 * u, 1.22 + 0.17 * Math.sin(u * Math.PI * 3.5) * Math.sin(u * Math.PI), 0.13 * Math.sin(u * Math.PI * 5) * Math.sin(u * Math.PI)]); }
+const LEVELS = [
+  { name: 'WARM-UP', rin: 0.05, pts: [[-0.45,1.15,0],[-0.32,1.15,0],[-0.15,1.24,0],[0.02,1.12,0],[0.18,1.22,0],[0.32,1.15,0],[0.45,1.15,0]] },
+  { name: 'HILLS', rin: 0.045, pts: [[-0.5,1.1,0],[-0.38,1.1,0],[-0.25,1.32,0.05],[-0.12,1.08,-0.06],[0.02,1.38,0.02],[0.15,1.12,0.08],[0.28,1.3,-0.04],[0.38,1.15,0],[0.5,1.15,0]] },
+  { name: 'LOOP', rin: 0.04, pts: [[-0.48,1.1,0],[-0.32,1.1,0],[-0.05,1.1,0.03],[0.1,1.2,0.04],[0.05,1.37,0.01],[-0.1,1.37,-0.03],[-0.15,1.21,-0.06],[0,1.1,-0.07],[0.2,1.13,-0.03],[0.36,1.16,0],[0.48,1.16,0]] },
+  { name: 'CORKSCREW', rin: 0.038, pts: [[-0.5,1.34,0],[-0.4,1.34,0], ...helix, [0.4,1.34,0],[0.5,1.34,0]] },
+  { name: 'THE LONG WALK', rin: 0.034, pts: [[-1,1.22,0],[-0.9,1.22,0], ...long, [0.9,1.22,0],[1,1.22,0]] },
+];
+
+/* ---------- renderer & scene ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06111c);
+scene.fog = new THREE.Fog(0x06111c, 12, 90);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.02, 200);
+scene.add(new THREE.HemisphereLight(0x9fd8ff, 0x0a1622, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(2, 5, 3); scene.add(sun);
+
+// static hall: platform, far pillars, one giant ring overhead for scale
+const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 64), new THREE.MeshStandardMaterial({ color: 0x0d2233, roughness: 0.9 }));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+const grid = new THREE.GridHelper(6, 12, 0x2c6a88, 0x173a50); grid.position.y = 0.002; scene.add(grid);
+const rim = new THREE.Mesh(new THREE.TorusGeometry(3, 0.02, 8, 96), new THREE.MeshBasicMaterial({ color: 0x3fe0ff }));
+rim.rotation.x = Math.PI / 2; scene.add(rim);
+const pillarMat = new THREE.MeshStandardMaterial({ color: 0x12324a, roughness: 0.8 });
+for (let i = 0; i < 14; i++) {
+  const a = i / 14 * Math.PI * 2, r = 28 + (i % 3) * 14;
+  const p = new THREE.Mesh(new THREE.BoxGeometry(3, 90, 3), pillarMat);
+  p.position.set(Math.cos(a) * r, 15, Math.sin(a) * r); scene.add(p);
+}
+const giant = new THREE.Mesh(new THREE.TorusGeometry(22, 0.5, 12, 120), new THREE.MeshStandardMaterial({ color: 0xb87333, metalness: 0.8, roughness: 0.35, emissive: 0x3a1c05 }));
+giant.position.set(0, 26, -30); giant.rotation.x = 1.1; scene.add(giant);
+{ const g = new THREE.BufferGeometry(), a = [];
+  for (let i = 0; i < 500; i++) a.push((Math.random() - 0.5) * 80, Math.random() * 40, (Math.random() - 0.5) * 80);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x7fd0ff, size: 0.08, transparent: true, opacity: 0.6 }))); }
+
+/* ---------- the stand (wire, table, panel, orbs) ---------- */
+const stand = new THREE.Group(); stand.position.set(0, 0, -0.55); scene.add(stand);
+const levelGroup = new THREE.Group(); stand.add(levelGroup);
+const wireMat = new THREE.MeshStandardMaterial({ color: 0xd98a4a, metalness: 0.9, roughness: 0.25, emissive: 0x2a1203 });
+const safeMat = new THREE.MeshStandardMaterial({ color: 0x38e08a, emissive: 0x0c5a30, roughness: 0.5 });
+const woodMat = new THREE.MeshStandardMaterial({ color: 0x1a3d55, roughness: 0.7 });
+const postMat = new THREE.MeshStandardMaterial({ color: 0x9fb4c2, metalness: 0.6, roughness: 0.4 });
+
+let level = 0, samples = [], rin = 0.05;
+
+// score panel
+const pc = document.createElement('canvas'); pc.width = 1024; pc.height = 448;
+const pctx = pc.getContext('2d');
+const ptex = new THREE.CanvasTexture(pc); ptex.colorSpace = THREE.SRGBColorSpace;
+const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.4375), new THREE.MeshBasicMaterial({ map: ptex, transparent: true }));
+panel.position.set(0, 1.74, -0.55); panel.rotation.x = 0.25; stand.add(panel);
+
+function label(text, color = '#e6f4ff') {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const x = c.getContext('2d'); x.font = '700 34px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = color; x.fillText(text, 128, 34);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false }));
+  s.scale.set(0.16, 0.04, 1); return s;
+}
+// touch-orbs (VR menu): poke them with the ring
+const orbs = [['PREV', -0.16, 0x7fb6d8], ['RETRY', 0, 0xffc04a], ['NEXT', 0.16, 0x38e08a]].map(([name, x, col]) => {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.03, 20, 14), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.5 }));
+  m.position.set(x, TABLE_Y + 0.07, 0.3); m.userData.name = name;
+  const l = label(name); l.position.y = 0.055; m.add(l);
+  stand.add(m); return m;
+});
+// ghost marker: where to pick the wire up again
+const ghost = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.003, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffc04a }));
+ghost.visible = false; stand.add(ghost);
+
+function buildLevel(k) {
+  level = k;
+  for (const o of [...levelGroup.children]) { levelGroup.remove(o); o.geometry?.dispose(); }
+  const L = LEVELS[k]; rin = L.rin;
+  const curve = new THREE.CatmullRomCurve3(L.pts.map(p => new THREE.Vector3(p[0], p[1], p[2])), false, 'centripetal');
+  samples = curve.getSpacedPoints(N);
+  levelGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 700, WIRE_R, 10, false), wireMat));
+  for (const seg of [samples.slice(0, SAFE + 1), samples.slice(N - SAFE)]) {
+    const c2 = new THREE.CatmullRomCurve3(seg);
+    levelGroup.add(new THREE.Mesh(new THREE.TubeGeometry(c2, 20, WIRE_R * 1.9, 10, false), safeMat));
+  }
+  const a = samples[0], b = samples[N], span = b.x - a.x;
+  for (const e of [a, b]) {
+    const h = e.y - TABLE_Y;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, h, 12), postMat);
+    post.position.set(e.x, TABLE_Y + h / 2, e.z); levelGroup.add(post);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), postMat); cap.position.copy(e); levelGroup.add(cap);
+  }
+  const top = new THREE.Mesh(new THREE.BoxGeometry(span + 0.3, 0.04, 0.75), woodMat); top.position.set(0, TABLE_Y - 0.02, 0); levelGroup.add(top);
+  const leg = new THREE.Mesh(new THREE.BoxGeometry(span * 0.6, TABLE_Y - 0.04, 0.3), woodMat); leg.position.set(0, (TABLE_Y - 0.04) / 2, 0); levelGroup.add(leg);
+  // ring size follows the level
+  ring.geometry.dispose();
+  ring.geometry = new THREE.TorusGeometry(rin + RING_T, RING_T, 10, 48).rotateY(Math.PI / 2);
+  ring.position.z = ringCenter.position.z = -(0.18 + rin + RING_T);
+  camera.position.set(0, 1.32, stand.position.z + 0.55 + span * 0.62);
+  camera.lookAt(0, 1.2, stand.position.z);
+  reset('Put the ring over the green start.');
+}
+
+/* ---------- wand ---------- */
+const wand = new THREE.Group();
+const ringMat = new THREE.MeshStandardMaterial({ color: 0x3fe0ff, metalness: 0.7, roughness: 0.3, emissive: 0x0b4a5a });
+const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, RING_T, 10, 48), ringMat);
+const ringCenter = new THREE.Object3D();
+const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.18, 8).rotateX(Math.PI / 2), postMat); rod.position.z = -0.09;
+const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.13, 14).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x111a22, roughness: 0.6 })); handle.position.z = 0.055;
+wand.add(ring, ringCenter, rod, handle); scene.add(wand);
+
+/* ---------- audio & haptics ---------- */
+let ac, humOsc, humGain;
+function initAudio() {
+  try {
+    if (ac) { ac.resume(); return; }
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    humOsc = ac.createOscillator(); humGain = ac.createGain(); humGain.gain.value = 0;
+    humOsc.connect(humGain).connect(ac.destination); humOsc.start();
+  } catch (e) { ac = null; }
+}
+function tone(f, d, type = 'sine', v = 0.18, when = 0) {
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + when;
+  o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + 0.03);
+}
+const sBuzz = () => { tone(95, 0.35, 'sawtooth', 0.22); tone(143, 0.35, 'square', 0.1); };
+const sStart = () => tone(660, 0.12, 'triangle');
+const sWin = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.18, i * 0.11));
+const sFail = () => [330, 247, 165].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.14, i * 0.16));
+const sClick = () => tone(880, 0.06, 'square', 0.08);
+
+const ctrl = [0, 1].map(i => ({ c: renderer.xr.getController(i), grip: renderer.xr.getControllerGrip(i), src: null }));
+let active = -1;
+function pulse(strength, ms) {
+  try { ctrl[active]?.src?.gamepad?.hapticActuators?.[0]?.pulse(strength, ms); } catch (e) {}
+}
+function setActive(i) {
+  active = i; ctrl[i].grip.add(wand);
+  wand.position.set(0, 0, 0); wand.quaternion.identity();
+}
+ctrl.forEach((o, i) => {
+  scene.add(o.c, o.grip);
+  o.c.addEventListener('connected', e => { o.src = e.data; if (active < 0 || e.data.handedness === 'right') setActive(i); });
+  o.c.addEventListener('disconnected', () => { o.src = null; });
+  o.c.addEventListener('selectstart', () => { if (active !== i) { setActive(i); sClick(); } });
+});
+
+/* ---------- game state ---------- */
+let state = 'idle', iLast = 0, lives = MAX_LIVES, t0 = 0, finalT = 0, immuneUntil = 0, lostT = 0, msg = '', closeness = 0, panelT = -1;
+const now = () => performance.now() / 1000;
+const bestKey = k => 'livewire.best.' + k;
+function getBest(k) { try { const v = parseFloat(localStorage.getItem(bestKey(k))); return isFinite(v) ? v : null; } catch (e) { return null; } }
+function setBest(k, v) { try { localStorage.setItem(bestKey(k), String(v)); } catch (e) {} }
+
+function reset(m) { state = 'idle'; iLast = 0; lives = MAX_LIVES; finalT = 0; lostT = 0; ghost.visible = false; msg = m; drawPanel(); }
+function strike() {
+  const t = now(); if (t < immuneUntil) return;
+  immuneUntil = t + 0.9; lives--; sBuzz(); pulse(1, 300);
+  if (lives <= 0) { sFail(); reset('Out of lives. Back to the green start.'); }
+  else { msg = 'BZZT! ' + lives + (lives === 1 ? ' life left.' : ' lives left.'); drawPanel(); }
+}
+function win() {
+  finalT = now() - t0; state = 'won'; sWin(); pulse(0.6, 500);
+  const b = getBest(level), flawless = lives === MAX_LIVES;
+  const rec = b === null || finalT < b; if (rec) setBest(level, finalT);
+  msg = (flawless ? 'FLAWLESS! ' : 'DONE! ') + (rec ? 'New best time. ' : '') + (level < LEVELS.length - 1 ? 'Touch NEXT.' : 'That was the last level.');
+  drawPanel();
+}
+function go(k) { if (k < 0 || k >= LEVELS.length) return; sClick(); buildLevel(k); }
+
+function drawPanel() {
+  const x = pctx, t = state === 'won' ? finalT : (state === 'run' || state === 'lost') ? now() - t0 : 0;
+  x.clearRect(0, 0, 1024, 448);
+  x.fillStyle = 'rgba(6,22,34,.88)'; x.beginPath(); x.roundRect(4, 4, 1016, 440, 28); x.fill();
+  x.strokeStyle = '#2c6a88'; x.lineWidth = 4; x.stroke();
+  x.textBaseline = 'middle'; x.textAlign = 'left';
+  x.fillStyle = '#8fb0c8'; x.font = '600 40px system-ui,sans-serif';
+  x.fillText('LEVEL ' + (level + 1) + '/' + LEVELS.length + '  ·  ' + LEVELS[level].name, 44, 62);
+  x.fillStyle = '#e6f4ff'; x.font = '700 150px system-ui,sans-serif';
+  x.fillText(t.toFixed(1) + 's', 44, 200);
+  x.textAlign = 'right'; x.font = '700 70px system-ui,sans-serif';
+  for (let i = 0; i < MAX_LIVES; i++) { x.fillStyle = i < lives ? '#3fe0ff' : '#24424f'; x.beginPath(); x.arc(960 - i * 80, 170, 28, 0, 7); x.fill(); }
+  const b = getBest(level);
+  x.fillStyle = '#8fb0c8'; x.font = '600 38px system-ui,sans-serif';
+  x.fillText('BEST ' + (b === null ? '—' : b.toFixed(1) + 's'), 984, 250);
+  x.textAlign = 'left'; x.fillStyle = state === 'won' ? '#38e08a' : '#ffc04a'; x.font = '600 44px system-ui,sans-serif';
+  x.fillText(msg, 44, 370, 940);
+  ptex.needsUpdate = true;
+}
+
+/* ---------- collision: where does the wire cross the ring's plane? ---------- */
+const _c = new THREE.Vector3(), _n = new THREE.Vector3(), _x = new THREE.Vector3(), _q = new THREE.Quaternion();
+function probe(lo, hi) {
+  lo = Math.max(0, Math.floor(lo)); hi = Math.min(N, Math.ceil(hi));
+  let best = null, sPrev = _x.subVectors(samples[lo], _c).dot(_n);
+  for (let i = lo; i < hi; i++) {
+    const sNext = _x.subVectors(samples[i + 1], _c).dot(_n);
+    if (sPrev === 0 || sPrev * sNext < 0) {
+      const f = sPrev / (sPrev - sNext || 1);
+      const r = _x.lerpVectors(samples[i], samples[i + 1], f).distanceTo(_c);
+      if (!best || r < best.r) best = { r, i: i + f };
+    }
+    sPrev = sNext;
+  }
+  return best;
+}
+const inSafe = i => i < SAFE || i > N - SAFE;
+
+function step(dt) {
+  // ring centre + axis in stand-local coordinates
+  ringCenter.getWorldPosition(_c); stand.worldToLocal(_c);
+  ringCenter.getWorldQuaternion(_q); _n.set(1, 0, 0).applyQuaternion(_q);
+  const clear = rin - WIRE_R, touchMax = rin + 2 * RING_T + WIRE_R + 0.004;
+  closeness = 0;
+  if (state === 'idle') {
+    const b = probe(0, SAFE * 2);
+    if (b && b.r < clear && b.i < SAFE) { state = 'run'; iLast = b.i; t0 = now(); lives = MAX_LIVES; msg = 'Steady…'; sStart(); pulse(0.3, 60); drawPanel(); }
+  } else if (state === 'run') {
+    const b = probe(iLast - WIN, iLast + WIN);
+    if (b && b.r < touchMax) {
+      iLast = b.i; lostT = 0;
+      if (b.r < clear) { closeness = b.r / clear; if (iLast >= N - SAFE * 0.6) win(); }
+      else if (!inSafe(iLast)) { closeness = 1; strike(); }
+    } else {
+      lostT += dt;
+      if (lostT > 0.12) {
+        if (iLast < SAFE) reset('Put the ring over the green start.');
+        else { strike(); if (state === 'run') { state = 'lost'; msg = 'Off the wire! Go back to the yellow marker.'; drawPanel(); } }
+      }
+    }
+  } else if (state === 'lost') {
+    const g = samples[Math.round(iLast)], g2 = samples[Math.min(N, Math.round(iLast) + 1)];
+    ghost.visible = true; ghost.position.copy(g); ghost.lookAt(stand.localToWorld(_x.copy(g2)));
+    ghost.scale.setScalar(1 + 0.15 * Math.sin(now() * 8));
+    const b = probe(iLast - 14, iLast + 14);
+    if (b && b.r < clear) { state = 'run'; iLast = b.i; lostT = 0; ghost.visible = false; msg = 'Steady…'; sStart(); drawPanel(); }
+  }
+  // feedback: hum + light haptics as you drift toward the copper
+  const danger = state === 'run' && !inSafe(iLast) ? Math.max(0, (closeness - 0.5) * 2) : 0;
+  if (ac && humGain) { humGain.gain.setTargetAtTime(danger * 0.09, ac.currentTime, 0.03); humOsc.frequency.setTargetAtTime(180 + danger * 520, ac.currentTime, 0.03); }
+  if (danger > 0.55) pulse(danger * 0.35, 20);
+  const hot = now() < immuneUntil;
+  ringMat.color.setHex(hot ? 0xff3b3b : 0x3fe0ff).lerp(_warn, hot ? 0 : danger);
+  ringMat.emissive.setHex(hot ? 0x7a0d0d : 0x0b4a5a);
+  wireMat.emissive.setHex(hot ? 0x8a1a08 : 0x2a1203);
+  // timer refresh
+  if ((state === 'run' || state === 'lost') && Math.floor((now() - t0) * 10) !== panelT) { panelT = Math.floor((now() - t0) * 10); drawPanel(); }
+}
+const _warn = new THREE.Color(0xff9a3c);
+
+/* ---------- VR menu orbs & height adjust ---------- */
+let orbArmed = true;
+const _o = new THREE.Vector3(), _w = new THREE.Vector3();
+function stepOrbs() {
+  ringCenter.getWorldPosition(_w);
+  let near = null;
+  for (const o of orbs) { o.getWorldPosition(_o); if (_o.distanceTo(_w) < 0.065) near = o; o.scale.setScalar(1 + 0.06 * Math.sin(now() * 3 + o.position.x * 20)); }
+  if (!near) { orbArmed = true; return; }
+  if (!orbArmed) return;
+  orbArmed = false; pulse(0.5, 50);
+  if (near.userData.name === 'PREV') go(level - 1);
+  else if (near.userData.name === 'NEXT') go(level + 1);
+  else go(level);
+}
+function stepHeight(dt) {
+  for (const o of ctrl) {
+    const ax = o.src?.gamepad?.axes; if (!ax) continue;
+    const y = ax.length >= 4 ? ax[3] : ax[1];
+    if (Math.abs(y) > 0.4) stand.position.y = THREE.MathUtils.clamp(stand.position.y - y * dt * 0.25, -0.45, 0.35);
+  }
+}
+
+/* ---------- desktop preview: mouse moves the ring, axis auto-follows the wire ---------- */
+const mouse = new THREE.Vector2(0, 0), ray = new THREE.Raycaster();
+const _t = new THREE.Vector3(), _z = new THREE.Vector3(), _y = new THREE.Vector3(), _p = new THREE.Vector3(), _m = new THREE.Matrix4(), _d = new THREE.Vector3();
+addEventListener('pointermove', e => { mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
+addEventListener('pointerdown', initAudio);
+function stepMouse() {
+  // pick the wire sample (near current progress) closest to the mouse ray, so depth follows the wire
+  const k = Math.round(state === 'idle' ? 6 : iLast);
+  ray.setFromCamera(mouse, camera);
+  ray.ray.origin.sub(stand.position); // into stand-local space (stand is only translated)
+  const lo = Math.max(0, k - WIN), hi = Math.min(N - 1, k + WIN);
+  let bi = lo, bd = 1e9;
+  for (let i = lo; i <= hi; i++) { const d = ray.ray.distanceSqToPoint(samples[i]); if (d < bd) { bd = d; bi = i; } }
+  ray.ray.closestPointToPoint(samples[bi], _p); _p.add(stand.position);
+  _t.subVectors(samples[Math.min(N, bi + 1)], samples[Math.max(0, bi - 1)]).normalize();
+  _z.set(0, -0.7, 0.7); _z.addScaledVector(_t, -_z.dot(_t)).normalize();
+  _y.crossVectors(_z, _t);
+  wand.quaternion.setFromRotationMatrix(_m.makeBasis(_t, _y, _z));
+  wand.position.copy(_p).addScaledVector(_z, -ringCenter.position.z);
+}
+
+/* ---------- UI wiring ---------- */
+const vrBtn = document.getElementById('vr'), modeEl = document.getElementById('mode'), top = document.getElementById('top'), bar = document.getElementById('bar');
+document.getElementById('bPrev').onclick = () => { initAudio(); go(level - 1); };
+document.getElementById('bNext').onclick = () => { initAudio(); go(level + 1); };
+document.getElementById('bRetry').onclick = () => { initAudio(); go(level); };
+addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k === 'n') go(level + 1); if (k === 'p') go(level - 1); if (k === 'r') go(level); });
+addEventListener('resize', () => { if (renderer.xr.isPresenting) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+async function enterVR() {
+  initAudio();
+  try {
+    const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+    await renderer.xr.setSession(s);
+    s.addEventListener('end', () => { active = -1; scene.add(wand); top.style.display = bar.style.display = ''; go(level); });
+    top.style.display = bar.style.display = 'none'; go(level);
+  } catch (e) { modeEl.textContent = 'Could not start VR: ' + (e.message || e); }
+}
+(async () => {
+  let ok = false;
+  try { ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch (e) {}
+  if (ok) { vrBtn.disabled = false; vrBtn.textContent = 'ENTER VR'; vrBtn.onclick = enterVR; modeEl.textContent = 'In VR: trigger = switch hand · thumbstick up/down = wire height · poke the orbs with the ring'; }
+  else { vrBtn.textContent = 'VR NOT AVAILABLE HERE'; modeEl.textContent = 'Desktop preview: move the mouse to steer the ring'; }
+})();
+
+/* ---------- loop ---------- */
+buildLevel(0);
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (renderer.xr.isPresenting) { stepHeight(dt); if (active >= 0) { step(dt); stepOrbs(); } }
+  else { stepMouse(); wand.updateMatrixWorld(true); step(dt); }
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
