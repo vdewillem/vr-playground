@@ -3,5 +3,6 @@
 Small WebXR experiments, served with GitHub Pages: https://vdewillem.github.io/vr-playground/
 
 - `live-wire/` — LIVE WIRE, a VR buzz wire game (single HTML file, three.js from CDN)
+- `driftwood/` — DRIFTWOOD, a VR raft survival game (single HTML file, three.js from CDN)
 
 Add a new experiment as its own folder with an `index.html` and link it from the root `index.html`.

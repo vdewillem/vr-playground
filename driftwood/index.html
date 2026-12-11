@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DRIFTWOOD — VR raft survival</title>
+<meta name="claude:search" content="DRIFTWOOD is a small WebXR raft survival game in the spirit of Raft. You stand on a wooden raft in an open ocean, throw a hook to fish planks, palm leaves, plastic and barrels out of the water, expand the raft, build collector nets and lanterns, and fend off a circling shark with a spear. Low-poly 3D with animated waves and a day and night cycle; playable in a VR headset or on desktop with mouse and keyboard.">
+<style>
+/* Plan: full-bleed 3D canvas; one start card over the live ocean; a small corner HUD for desktop play. */
+:root{--ink:#eaf4f8;--card:rgba(6,28,40,.78);--line:rgba(255,255,255,.16);--acc:#ffb347}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#06202e;color:var(--ink);
+  font:15px/1.5 ui-rounded,"Avenir Next","Segoe UI",system-ui,sans-serif}
+canvas{display:block}
+button{font:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#start{position:fixed;inset:0;display:grid;place-items:center;padding:16px;overflow:auto}
+#card{max-width:560px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:18px;
+  padding:26px 28px;backdrop-filter:blur(8px)}
+#card h1{margin:0;font-size:40px;letter-spacing:.14em;font-weight:800}
+#card p{margin:6px 0 16px;opacity:.85}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.btns button{border:0;border-radius:12px;padding:12px 20px;font-weight:700;background:var(--acc);color:#2a1800}
+.btns button.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btns button:disabled{opacity:.45;cursor:default}
+#vrnote{font-size:13px;opacity:.75;min-height:1.4em;margin:0 0 12px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;font-size:13px}
+.cols h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin:0 0 4px;color:var(--acc)}
+.cols ul{margin:0;padding-left:16px}
+@media (max-width:520px){.cols{grid-template-columns:1fr}#card h1{font-size:30px}}
+</style>
+<div id="start">
+  <div id="card">
+    <h1>DRIFTWOOD</h1>
+    <p>Four planks, one hook, a lot of ocean. Fish debris out of the current, build out your raft, and keep an eye on the fin.</p>
+    <div class="btns">
+      <button id="bvr" disabled>Enter VR</button>
+      <button id="bdesk" class="alt">Play on desktop</button>
+    </div>
+    <p id="vrnote">Checking for a headset…</p>
+    <div class="cols">
+      <div><h2>VR</h2><ul>
+        <li><b>Right trigger</b>: hold, swing, release to throw the hook. Hold again to reel in.</li>
+        <li><b>Grip</b> (either hand): grab debris within reach.</li>
+        <li><b>A</b>: build mode. <b>Right stick</b>: pick part. <b>Right trigger</b>: place.</li>
+        <li><b>Left trigger</b>: point at a deck tile, release to step there.</li>
+        <li><b>Left hand</b> is your spear. Jab the shark while it bites.</li>
+      </ul></div>
+      <div><h2>Desktop</h2><ul>
+        <li><b>Mouse</b>: look. <b>WASD</b>: walk the deck.</li>
+        <li><b>Click</b>: throw hook. <b>Hold click</b>: reel in.</li>
+        <li><b>F</b>: grab nearby debris.</li>
+        <li><b>B</b>: build mode. <b>Q / E</b>: pick part. <b>Click</b>: place.</li>
+        <li><b>Space</b>: spear jab.</li>
+      </ul></div>
+    </div>
+  </div>
+</div>
+
+<style>
+#hud{position:fixed;left:14px;top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;
+  padding:10px 14px;font-size:14px;display:none;min-width:230px;pointer-events:none}
+#hud b{color:var(--acc)}
+#hud .res{display:flex;gap:12px;font-variant-numeric:tabular-nums}
+#hud .msg{opacity:.85;font-size:13px;min-height:1.4em}
+#cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.7;display:none;pointer-events:none}
+#flash{position:fixed;inset:0;background:#b00;opacity:0;pointer-events:none;transition:opacity .4s}
+</style>
+<div id="hud"><div id="hday"></div><div class="res" id="hres"></div><div id="hbuild"></div><div class="msg" id="hmsg"></div></div>
+<div id="cross"></div><div id="flash"></div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const $=id=>document.getElementById(id), V3=THREE.Vector3;
+const WL=-0.22, CUR=0.55, DAYLEN=540, rnd=(a,b)=>a+Math.random()*(b-a);
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+
+/* ---------- renderer, rig ---------- */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local-floor');
+document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene();scene.fog=new THREE.FogExp2(0x9fc8e0,0.011);
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,0.05,1500);
+camera.rotation.order='YXZ';camera.position.set(0,1.65,0);
+const rig=new THREE.Group();rig.add(camera);scene.add(rig);
+addEventListener('resize',()=>{if(renderer.xr.isPresenting)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+const hemi=new THREE.HemisphereLight(0xcfe8ff,0x1b4a5c,1.1);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xfff0d0,2);scene.add(sun);
+
+/* ---------- geometry helpers (vertex-coloured low poly) ---------- */
+const MAT=new THREE.MeshLambertMaterial({vertexColors:true});
+function tint(g,c){if(g.index)g=g.toNonIndexed();const p=g.attributes.position,n=p.count,col=new Float32Array(n*3),C=new THREE.Color();
+  for(let i=0;i<n;i++){C.set(typeof c==='function'?c(p.getX(i),p.getY(i),p.getZ(i)):c);col[i*3]=C.r;col[i*3+1]=C.g;col[i*3+2]=C.b}
+  g.setAttribute('color',new THREE.BufferAttribute(col,3));g.deleteAttribute('uv');return g}
+function merge(gs){let n=0;for(const g of gs)n+=g.attributes.position.count;const P=new Float32Array(n*3),N=new Float32Array(n*3),C=new Float32Array(n*3);let o=0;
+  for(const g of gs){P.set(g.attributes.position.array,o);N.set(g.attributes.normal.array,o);C.set(g.attributes.color.array,o);o+=g.attributes.position.count*3}
+  const m=new THREE.BufferGeometry();m.setAttribute('position',new THREE.BufferAttribute(P,3));m.setAttribute('normal',new THREE.BufferAttribute(N,3));m.setAttribute('color',new THREE.BufferAttribute(C,3));return m}
+function box(w,h,d,x,y,z,c,rx=0,ry=0,rz=0){const g=new THREE.BoxGeometry(w,h,d);g.rotateX(rx);g.rotateY(ry);g.rotateZ(rz);g.translate(x,y,z);return tint(g,c)}
+function cyl(r,l,x,y,z,c,axis='y',r2=r){const g=new THREE.CylinderGeometry(r2,r,l,8);if(axis==='x')g.rotateZ(Math.PI/2);if(axis==='z')g.rotateX(Math.PI/2);g.translate(x,y,z);return tint(g,c)}
+
+/* ---------- waves (same maths in JS and GLSL) ---------- */
+const WAVES=[[0.2,1,14,0.16],[-0.5,0.85,8,0.09],[0.7,0.7,4.5,0.05],[-0.1,1,2.3,0.025]].map(([dx,dz,L,a],i)=>{
+  const l=Math.hypot(dx,dz),k=2*Math.PI/L;return{dx:dx/l,dz:dz/l,k,a,w:Math.sqrt(9.8*k)*0.55,ph:i*1.7}});
+function waveH(x,z,t){let h=0;for(const w of WAVES)h+=w.a*Math.sin(w.k*(w.dx*x+w.dz*z)-w.w*t+w.ph);
+  const s=clamp((Math.hypot(x,z)-2)/12,0,1);return WL+h*(0.3+0.7*s*s*(3-2*s))}
+const f=n=>n.toFixed(5);
+const waveGLSL=WAVES.map(w=>`{float ph=${f(w.k)}*(${f(w.dx)}*p.x+${f(w.dz)}*p.z)-${f(w.w)}*time+${f(w.ph)};h+=${f(w.a)}*sin(ph);g+=${f(w.a*w.k)}*cos(ph)*vec2(${f(w.dx)},${f(w.dz)});}`).join('\n');
+
+const U={time:{value:0},sunDir:{value:new V3(0,1,0)},moonDir:{value:new V3(0,-1,0)},sunCol:{value:new THREE.Color()},
+  zenith:{value:new THREE.Color()},horizon:{value:new THREE.Color()},deep:{value:new THREE.Color()},shallow:{value:new THREE.Color()},night:{value:0}};
+{ // water: radial grid, dense near the raft
+  const R=96,S=128,pos=[],idx=[];
+  for(let j=0;j<=R;j++){const r=j===0?0:0.15*Math.pow(1.095,j);for(let s=0;s<S;s++){const a=s/S*Math.PI*2;pos.push(Math.cos(a)*r,0,Math.sin(a)*r)}}
+  for(let j=0;j<R;j++)for(let s=0;s<S;s++){const a=j*S+s,b=j*S+(s+1)%S,c=a+S,d=b+S;idx.push(a,c,b,b,c,d)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);
+  const m=new THREE.ShaderMaterial({uniforms:U,side:THREE.DoubleSide,vertexShader:`
+uniform float time;varying vec3 wp;varying vec3 vn;varying float vh;
+void main(){vec3 p=position;float r=length(p.xz);float dm=(0.3+0.7*smoothstep(2.,14.,r))*(1.-smoothstep(120.,380.,r));
+float h=0.;vec2 g=vec2(0.);
+${waveGLSL}
+p.y=${f(WL)}+h*dm;vh=h*dm;vn=vec3(-g.x*dm,1.,-g.y*dm);wp=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+  fragmentShader:`
+uniform float time,night;uniform vec3 sunDir,moonDir,sunCol,zenith,horizon,deep,shallow;varying vec3 wp;varying vec3 vn;varying float vh;
+void main(){vec3 v=cameraPosition-wp;float d=length(v);v/=d;vec2 p=wp.xz;float det=1./(1.+d*0.05);
+vec2 g=vec2(cos(p.x*3.1+p.y*1.7+time*1.3)+cos(p.x*7.3-p.y*5.1-time*2.1)*.6+cos(p.x*13.7+p.y*11.3+time*3.0)*.35,
+            cos(p.y*2.7-p.x*1.1+time*1.1)+cos(p.y*6.1+p.x*4.3+time*1.9)*.6+cos(p.y*12.1-p.x*9.7-time*2.7)*.35)*0.07*det;
+vec3 n=normalize(vn+vec3(g.x,0.,g.y));
+float fres=0.03+0.97*pow(1.-max(dot(n,v),0.),5.);
+vec3 r=reflect(-v,n);r.y=abs(r.y);
+vec3 sky=mix(horizon,zenith,pow(r.y,0.55));
+vec3 ld=mix(sunDir,moonDir,night);
+float sp=max(dot(r,ld),0.);float spec=pow(sp,260.)*3.+pow(sp,24.)*0.2;
+vec3 base=mix(deep,shallow,clamp(vh*2.2+0.35,0.,1.)*0.6+0.25*max(dot(n,ld),0.));
+vec3 col=mix(base,sky,fres)+sunCol*spec*mix(1.,.35,night);
+col+=vec3(.9)*smoothstep(0.2,0.33,vh)*0.25*(1.-night*.7);
+float fg=1.-exp(-d*d*0.00005);col=mix(col,horizon,fg);
+gl_FragColor=vec4(col,1.);
+#include <colorspace_fragment>
+}`});
+  const w=new THREE.Mesh(g,m);w.frustumCulled=false;scene.add(w);
+}
+{ // sky dome
+  const m=new THREE.ShaderMaterial({uniforms:U,side:THREE.BackSide,depthWrite:false,vertexShader:`varying vec3 vd;void main(){vd=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform float night;uniform vec3 sunDir,moonDir,sunCol,zenith,horizon;varying vec3 vd;
+float hash(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
+void main(){vec3 d=normalize(vd);float h=max(d.y,0.);vec3 col=mix(horizon,zenith,pow(h,0.55));
+float sd=max(dot(d,sunDir),0.);col+=sunCol*(smoothstep(0.9992,0.9996,sd)*3.+pow(sd,10.)*0.3+pow(sd,120.)*0.5)*(1.-night);
+float md=max(dot(d,moonDir),0.);col+=vec3(.85,.9,1.)*(smoothstep(0.9994,0.9997,md)+pow(md,300.)*0.15)*night;
+float s=hash(floor(d*260.));col+=vec3(step(0.9972,s))*night*smoothstep(0.02,0.25,d.y)*(0.5+0.5*hash(floor(d*260.)+1.));
+gl_FragColor=vec4(col,1.);
+#include <colorspace_fragment>
+}`});
+  const s=new THREE.Mesh(new THREE.SphereGeometry(900,32,16),m);s.frustumCulled=false;s.renderOrder=-1;scene.add(s);
+}
+const PAL={day:{z:0x2468b8,h:0xa9d4ee,d:0x05334c,s:0x1a8aa3,sun:0xfff2d2},
+           set:{z:0x2b3a6b,h:0xff9a5a,d:0x0a2338,s:0x5a6f8a,sun:0xff9a50},
+           ngt:{z:0x04060e,h:0x0d1828,d:0x01070d,s:0x0b2534,sun:0x8fa8d8}};
+const tc=new THREE.Color(),tc2=new THREE.Color();
+function mix3(key,dayness,setness,out){out.set(PAL.ngt[key]).lerp(tc.set(PAL.day[key]),dayness).lerp(tc2.set(PAL.set[key]),setness)}
+let elapsed=DAYLEN*0.12;
+function updateSky(){
+  const t=(elapsed/DAYLEN)%1,a=t<0.7?Math.PI*t/0.7:Math.PI+Math.PI*(t-0.7)/0.3;
+  const sd=U.sunDir.value.set(Math.cos(a)*0.85,Math.sin(a),0.4).normalize();
+  U.moonDir.value.set(-sd.x*0.6,Math.max(0.25,-sd.y),-0.5).normalize();
+  const e=sd.y,dayness=THREE.MathUtils.smoothstep(e,-0.12,0.3),setness=(1-THREE.MathUtils.smoothstep(Math.abs(e),0,0.38))*0.85;
+  const night=1-THREE.MathUtils.smoothstep(e,-0.15,0.02);U.night.value=night;
+  mix3('z',dayness,setness*0.5,U.zenith.value);mix3('h',dayness,setness,U.horizon.value);
+  mix3('d',dayness,setness*0.4,U.deep.value);mix3('s',dayness,setness*0.5,U.shallow.value);mix3('sun',dayness,setness,U.sunCol.value);
+  scene.fog.color.copy(U.horizon.value);
+  sun.position.copy(night>0.5?U.moonDir.value:sd).multiplyScalar(50);sun.color.copy(U.sunCol.value);
+  sun.intensity=night>0.5?0.35:0.4+1.8*dayness;hemi.intensity=0.22+0.9*dayness;
+  hemi.color.copy(U.zenith.value).lerp(tc.set(0xffffff),0.55);
+  return night;
+}
+
+/* ---------- audio ---------- */
+let AC,master,noiseBuf,droneG;
+function initAudio(){if(AC)return;try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}
+  master=AC.createGain();master.gain.value=0.8;master.connect(AC.destination);
+  const len=AC.sampleRate*3;noiseBuf=AC.createBuffer(1,len,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<len;i++)d[i]=Math.random()*2-1;
+  for(const [fq,vol,lf] of [[380,0.32,0.11],[1400,0.05,0.17]]){const s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=true;const lp=AC.createBiquadFilter();lp.type=fq<1000?'lowpass':'bandpass';lp.frequency.value=fq;
+    const g=AC.createGain();g.gain.value=vol;const l=AC.createOscillator();l.frequency.value=lf;const lg=AC.createGain();lg.gain.value=vol*0.55;l.connect(lg);lg.connect(g.gain);l.start();s.connect(lp);lp.connect(g);g.connect(master);s.start()}
+  droneG=AC.createGain();droneG.gain.value=0;const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=170;lp.connect(droneG);droneG.connect(master);
+  for(const fq of [49,51.5,98.4]){const o=AC.createOscillator();o.type='sawtooth';o.frequency.value=fq;o.connect(lp);o.start()}
+  const tr=AC.createOscillator();tr.frequency.value=2.2;const tg=AC.createGain();tg.gain.value=0;tr.connect(tg);tg.connect(droneG.gain);tr.start();droneG.trem=tg}
+function noiseHit(fq,q,dur,vol,type='bandpass'){if(!AC)return;const s=AC.createBufferSource();s.buffer=noiseBuf;const fl=AC.createBiquadFilter();fl.type=type;fl.frequency.value=fq;fl.Q.value=q;
+  const g=AC.createGain(),t=AC.currentTime;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);s.connect(fl);fl.connect(g);g.connect(master);s.start(t,Math.random()*2,dur+0.05)}
+function tone(f0,f1,dur,vol,type='sine'){if(!AC)return;const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);o.connect(g);g.connect(master);o.start(t);o.stop(t+dur+0.02)}
+const sfx={splash:()=>noiseHit(900,0.7,0.5,0.5),plop:()=>{tone(520,880,0.12,0.25);noiseHit(1800,1,0.12,0.15)},thunk:()=>{noiseHit(220,1.2,0.18,0.8,'lowpass');tone(140,70,0.15,0.4)},
+  crunch:()=>{noiseHit(600,2,0.25,0.7);tone(90,50,0.25,0.5,'sawtooth')},hit:()=>{noiseHit(300,1,0.2,0.9,'lowpass');tone(200,60,0.2,0.5,'square')},deny:()=>tone(180,140,0.15,0.2,'square'),
+  whoosh:()=>noiseHit(700,0.5,0.3,0.25)};
+function setDrone(v){if(!AC)return;droneG.gain.setTargetAtTime(v*0.5,AC.currentTime,0.6);droneG.trem.gain.setTargetAtTime(v*0.2,AC.currentTime,0.6)}
+
+/* ---------- raft ---------- */
+const key=(i,j)=>i+','+j, tiles=new Map(), nets=new Map(), LIM=5;
+const woods=[0x8a623b,0x7a5632,0x94693f,0x6e4d2c,0x856040];
+function tileGeo(){const gs=[];for(let p=0;p<5;p++)gs.push(box(0.185,0.05,0.98,-0.4+p*0.2,-0.025,rnd(-0.008,0.008),woods[(Math.random()*5)|0],0,rnd(-0.012,0.012)));
+  gs.push(cyl(0.1,0.98,0,-0.15,-0.3,0x5a4026,'x'),cyl(0.1,0.98,0,-0.15,0.3,0x5a4026,'x'));return merge(gs)}
+function addTile(i,j,core=false){const m=new THREE.Mesh(tileGeo(),MAT);m.position.set(i+0.5,0,j+0.5);scene.add(m);tiles.set(key(i,j),{i,j,mesh:m,core,hp:100,lantern:null})}
+for(const i of[-1,0])for(const j of[-1,0])addTile(i,j,true);
+const netFrameGeo=merge([box(0.06,0.06,1,-0.47,0,0,0x6e4d2c),box(0.06,0.06,1,0.47,0,0,0x6e4d2c),box(1,0.06,0.06,0,0,-0.47,0x6e4d2c),box(1,0.06,0.06,0,0,0.47,0x6e4d2c)]);
+const netMat=new THREE.MeshBasicMaterial({color:0xd8c9a0,wireframe:true});
+function addNet(i,j){const g=new THREE.Group();g.add(new THREE.Mesh(netFrameGeo,MAT));const n=new THREE.Mesh(new THREE.PlaneGeometry(0.9,0.9,6,6),netMat);n.rotation.x=-Math.PI/2;n.position.y=-0.03;g.add(n);
+  g.position.set(i+0.5,WL+0.08,j+0.5);scene.add(g);nets.set(key(i,j),{i,j,mesh:g,hp:100})}
+const lampGeo=merge([box(0.05,0.9,0.05,0,0.45,0,0x4a3a2a),box(0.2,0.03,0.2,0,0.9,0,0x333333),box(0.16,0.03,0.16,0,1.12,0,0x333333)]);
+const lampMat=new THREE.MeshBasicMaterial({color:0xffd27a});let lampLights=0;
+function addLantern(t){const g=new THREE.Group();g.add(new THREE.Mesh(lampGeo,MAT));const b=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.18,0.12),lampMat);b.position.y=1.01;g.add(b);
+  if(lampLights<4){const l=new THREE.PointLight(0xffc060,0,7,1.6);l.position.y=1.05;g.add(l);g.userData.light=l;lampLights++}
+  g.position.set(t.i+0.82,0,t.j+0.82);scene.add(g);t.lantern=g}
+function removeTile(k){const t=tiles.get(k);if(!t)return;scene.remove(t.mesh);if(t.lantern){if(t.lantern.userData.light)lampLights--;scene.remove(t.lantern)}tiles.delete(k);
+  for(let n=0;n<2;n++)spawnItem('wood',t.i+rnd(0.2,0.8),t.j+rnd(0.2,0.8));sfx.splash();
+  if(!renderer.xr.isPresenting){const p=camera.getWorldPosition(new V3());if(!tiles.has(key(Math.floor(p.x),Math.floor(p.z)))){let best=null,bd=1e9;for(const o of tiles.values()){const d=Math.hypot(o.i+0.5-p.x,o.j+0.5-p.z);if(d<bd){bd=d;best=o}}rig.position.set(best.i+0.5,0,best.j+0.5)}}}
+function removeNet(k){const n=nets.get(k);if(!n)return;scene.remove(n.mesh);nets.delete(k);spawnItem('wood',n.i+0.5,n.j+0.5);sfx.splash()}
+const occupied=(i,j)=>tiles.has(key(i,j))||nets.has(key(i,j));
+const nearTile=(i,j)=>tiles.has(key(i+1,j))||tiles.has(key(i-1,j))||tiles.has(key(i,j+1))||tiles.has(key(i,j-1));
+function raftRadius(){let r=1.5;for(const t of tiles.values())r=Math.max(r,Math.hypot(t.i+0.5,t.j+0.5)+0.8);return r}
+
+/* ---------- debris ---------- */
+const inv={wood:0,leaf:0,plastic:0,scrap:0};
+const ITEM={
+  wood:{geo:merge([box(0.7,0.05,0.16,0,0,0,0x9a7045),box(0.5,0.05,0.14,0.08,0.02,0.13,0x7d5a36,0,0.25)]),give:{wood:1},label:'+1 wood',r:0.3},
+  leaf:{geo:merge([box(0.62,0.015,0.2,0,0,0,0x3f8f3a,0,0,0),box(0.5,0.015,0.2,0,0.005,0,0x57a84a,0,0.5),box(0.5,0.015,0.2,0,0.005,0,0x2f7a34,0,-0.5),box(0.7,0.025,0.03,0,0.01,0,0x2a5a28)]),give:{leaf:1},label:'+1 leaf',r:0.3},
+  plastic:{geo:merge([cyl(0.055,0.2,0,0.02,0,0xbfe4f2,'x'),cyl(0.025,0.06,0.13,0.02,0,0x2a7fd0,'x'),box(0.3,0.01,0.22,-0.05,-0.02,0.1,0xe8e8e0,0,0.4)]),give:{plastic:1},label:'+1 plastic',r:0.25},
+  barrel:{geo:merge([cyl(0.24,0.62,0,0.05,0,0xc4622a,'x'),cyl(0.25,0.05,-0.2,0.05,0,0x3a3a3a,'x'),cyl(0.25,0.05,0.2,0.05,0,0x3a3a3a,'x')]),give:{wood:2,plastic:2,scrap:2,leaf:1},label:'Barrel! +2 wood +2 plastic +2 scrap +1 leaf',r:0.45}};
+const items=[];
+function spawnItem(type,x,z){if(!type){const r=Math.random();type=r<0.44?'wood':r<0.68?'plastic':r<0.92?'leaf':'barrel'}
+  const m=new THREE.Mesh(ITEM[type].geo,MAT);m.rotation.y=rnd(0,6.28);scene.add(m);
+  const it={type,mesh:m,x:x??rnd(-10,10)*(Math.random()<0.5?0.35:1),z:z??-48,state:'float',ph:rnd(0,6.28),spin:rnd(-0.2,0.2),slide:0,stuck:0,t:0};items.push(it);return it}
+for(let n=0;n<16;n++)spawnItem(null,rnd(-13,13),rnd(-45,-4));
+let spawnT=2;
+function killItem(it){scene.remove(it.mesh);const k=items.indexOf(it);if(k>=0)items.splice(k,1)}
+function collect(it,quiet){const d=ITEM[it.type];for(const r in d.give)inv[r]+=d.give[r];popup(d.label,it.mesh.position);if(!quiet)sfx.plop();killItem(it);drawPanel()}
+
+/* ---------- popups + wrist panel ---------- */
+const pops=[];for(let n=0;n<5;n++){const c=document.createElement('canvas');c.width=512;c.height=64;const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false,fog:false}));s.scale.set(1.2,0.15,1);s.visible=false;s.renderOrder=10;scene.add(s);pops.push({s,c,tex,life:0})}
+function popup(text,pos){const p=pops.reduce((a,b)=>a.life<b.life?a:b),x=p.c.getContext('2d');x.clearRect(0,0,512,64);x.font='bold 30px system-ui,sans-serif';x.textAlign='center';x.textBaseline='middle';
+  x.lineWidth=6;x.strokeStyle='rgba(0,0,0,.7)';x.strokeText(text,256,32);x.fillStyle='#fff';x.fillText(text,256,32);p.tex.needsUpdate=true;p.s.position.copy(pos);p.s.position.y=Math.max(pos.y,0)+0.35;p.s.visible=true;p.life=1.6}
+const BUILD=[{id:'tile',name:'Deck tile',cost:{wood:2,plastic:2}},{id:'net',name:'Collector net',cost:{wood:3,leaf:4}},{id:'lantern',name:'Lantern',cost:{wood:1,scrap:2,plastic:1}}];
+let buildMode=false,buildSel=0,msg='Throw the hook at drifting debris.',msgT=8;
+const costStr=c=>Object.entries(c).map(([k,v])=>v+' '+k).join(', '), canPay=c=>Object.entries(c).every(([k,v])=>inv[k]>=v);
+const pc=document.createElement('canvas');pc.width=512;pc.height=256;const ptex=new THREE.CanvasTexture(pc);ptex.colorSpace=THREE.SRGBColorSpace;
+const panel=new THREE.Mesh(new THREE.PlaneGeometry(0.26,0.13),new THREE.MeshBasicMaterial({map:ptex,transparent:true,fog:false}));panel.visible=false;scene.add(panel);
+function say(t,dur=5){msg=t;msgT=dur;drawPanel()}
+function drawPanel(){const day=Math.floor(elapsed/DAYLEN)+1,b=BUILD[buildSel];
+  const bl=buildMode?`Build: ${b.name} (${costStr(b.cost)})`:'Build mode off';
+  $('hday').innerHTML=`<b>DRIFTWOOD</b> · Day ${day}`;$('hres').textContent=`Wood ${inv.wood}  Leaf ${inv.leaf}  Plastic ${inv.plastic}  Scrap ${inv.scrap}`;$('hbuild').textContent=bl;$('hmsg').textContent=msg;
+  const x=pc.getContext('2d');x.clearRect(0,0,512,256);x.fillStyle='rgba(6,28,40,.85)';x.beginPath();x.roundRect(0,0,512,256,28);x.fill();
+  x.fillStyle='#ffb347';x.font='bold 30px system-ui,sans-serif';x.textBaseline='top';x.fillText('Day '+day,24,18);
+  x.fillStyle='#fff';x.font='bold 34px system-ui,sans-serif';const R=[['Wood',inv.wood],['Leaf',inv.leaf],['Plastic',inv.plastic],['Scrap',inv.scrap]];
+  R.forEach(([n,v],k)=>{x.fillStyle='#9fc3d2';x.font='22px system-ui,sans-serif';x.fillText(n,24+k*120,66);x.fillStyle='#fff';x.font='bold 40px system-ui,sans-serif';x.fillText(v,24+k*120,90)});
+  x.font='bold 26px system-ui,sans-serif';x.fillStyle=buildMode?(canPay(b.cost)?'#8fe38f':'#ff8a7a'):'#9fc3d2';x.fillText(buildMode?bl:'A: build mode',24,150);
+  x.font='24px system-ui,sans-serif';x.fillStyle='#eaf4f8';x.fillText(msg,24,196,470);ptex.needsUpdate=true}
+drawPanel();
+
+/* ---------- hands, hook, spear ---------- */
+const hookGeo=merge([cyl(0.018,0.22,0,0,0,0x8a8f96,'z'),box(0.03,0.03,0.12,0.06,0,-0.08,0x8a8f96,0,0.9),box(0.03,0.03,0.12,-0.06,0,-0.08,0x8a8f96,0,-0.9),box(0.03,0.12,0.03,0,0.06,-0.08,0x8a8f96,0.9)]);
+const hookMesh=new THREE.Mesh(hookGeo,MAT);scene.add(hookMesh);
+const ropeGeo=new THREE.BufferGeometry();ropeGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(12*3),3));
+const rope=new THREE.Line(ropeGeo,new THREE.LineBasicMaterial({color:0xd9c79a}));rope.frustumCulled=false;scene.add(rope);
+const hook={state:'held',pos:new V3(),vel:new V3(),items:[],armed:false,reel:false};
+const spear=new THREE.Mesh(merge([box(0.03,0.03,1.0,0,0,-0.4,0x7a5632),cyl(0.035,0.16,0,0,-0.97,0x9aa0a8,'z',0.002)]),MAT);
+const handle=new THREE.Mesh(merge([box(0.04,0.04,0.16,0,0,0.02,0x6e4d2c)]),MAT);
+const hands={left:{ctrl:null,src:null,prev:{},tip:new V3(),tipPrev:new V3(),tipSpeed:0,wet:0},right:{ctrl:null,src:null,prev:{},hist:[],wet:0}};
+for(let n=0;n<2;n++){const c=renderer.xr.getController(n);rig.add(c);
+  c.addEventListener('connected',e=>{const h=e.data.handedness;if(!hands[h])return;hands[h].ctrl=c;hands[h].src=e.data;c.add(h==='left'?spear:handle)});
+  c.addEventListener('disconnected',()=>{for(const h of['left','right'])if(hands[h].ctrl===c){hands[h].ctrl=null;hands[h].src=null}})}
+function buzz(h,i,ms){try{hands[h].src?.gamepad?.hapticActuators?.[0]?.pulse(i,ms)}catch(e){}}
+const marker=new THREE.Mesh(new THREE.RingGeometry(0.22,0.3,24),new THREE.MeshBasicMaterial({color:0x8fe3ff,transparent:true,opacity:0.8,fog:false}));marker.rotation.x=-Math.PI/2;marker.visible=false;scene.add(marker);
+const ghost=new THREE.Mesh(new THREE.BoxGeometry(0.96,0.08,0.96),new THREE.MeshBasicMaterial({color:0x66ff88,transparent:true,opacity:0.45,fog:false,depthWrite:false}));ghost.visible=false;scene.add(ghost);
+
+/* desktop input */
+const keys={};let mouseDown=false,desktop=false,yaw=0,pitch=-0.15,started=false;
+addEventListener('keydown',e=>{if(!started||!desktop)return;const k=e.code;if(!keys[k]){if(k==='KeyB')toggleBuild();if(k==='KeyQ')cycleBuild(-1);if(k==='KeyE')cycleBuild(1);if(k==='KeyF')grabNear(camera.getWorldPosition(new V3()),1.9,true);if(k==='Space'){e.preventDefault();deskJab()}}keys[k]=true});
+addEventListener('keyup',e=>keys[e.code]=false);
+renderer.domElement.addEventListener('mousedown',e=>{if(!started||!desktop)return;if(document.pointerLockElement!==renderer.domElement){try{renderer.domElement.requestPointerLock()?.catch?.(()=>{})}catch(_){}}
+  if(e.button===0){mouseDown=true;primaryDown(true)}});
+addEventListener('mouseup',e=>{if(e.button===0&&mouseDown){mouseDown=false;primaryUp(true)}});
+addEventListener('mousemove',e=>{if(!started||!desktop)return;if(document.pointerLockElement===renderer.domElement||e.buttons&2){yaw-=e.movementX*0.0025;pitch=clamp(pitch-e.movementY*0.0025,-1.4,1.3)}});
+addEventListener('contextmenu',e=>e.preventDefault());
+
+const tmpA=new V3(),tmpB=new V3(),tmpQ=new THREE.Quaternion();
+function rightHandPos(out){if(hands.right.ctrl&&renderer.xr.isPresenting)return hands.right.ctrl.getWorldPosition(out);
+  camera.getWorldPosition(out);camera.getWorldQuaternion(tmpQ);return out.add(tmpB.set(0.28,-0.3,-0.35).applyQuaternion(tmpQ))}
+function aimRay(o,d){const src=(hands.right.ctrl&&renderer.xr.isPresenting)?hands.right.ctrl:camera;src.getWorldPosition(o);src.getWorldQuaternion(tmpQ);d.set(0,0,-1).applyQuaternion(tmpQ)}
+function toggleBuild(){buildMode=!buildMode;if(buildMode&&hook.state!=='held')retrieveHook();ghost.visible=false;say(buildMode?'Point at the water next to your raft.':'Hook ready.',4);tone(buildMode?440:330,buildMode?660:220,0.1,0.15)}
+function cycleBuild(d){if(!buildMode)return;buildSel=(buildSel+d+BUILD.length)%BUILD.length;tone(500,560,0.05,0.1);drawPanel()}
+function primaryDown(isDesk){if(buildMode){place();return}
+  if(hook.state==='held'){if(isDesk){aimRay(tmpA,tmpB);throwHook(rightHandPos(new V3()),tmpB.clone().multiplyScalar(9.5).add(new V3(0,2.6,0)))}else hook.armed=true}else hook.reel=true}
+function primaryUp(isDesk){if(!isDesk&&hook.armed&&hook.state==='held'){const hs=hands.right.hist,v=new V3();if(hs.length>1){const a=hs[0],b=hs[hs.length-1];v.subVectors(b.p,a.p).divideScalar(Math.max(b.t-a.t,0.01))}
+    v.multiplyScalar(1.9);if(v.length()<2.2){aimRay(tmpA,tmpB);v.copy(tmpB).multiplyScalar(7.5);v.y+=2.5}else v.y+=1.2;throwHook(rightHandPos(new V3()),v);buzz('right',0.5,60)}
+  hook.armed=false;hook.reel=false}
+function throwHook(o,v){hook.state='fly';hook.pos.copy(o);hook.vel.copy(v);sfx.whoosh()}
+function retrieveHook(){for(const it of hook.items)collect(it);if(hook.items.length)buzz('right',0.7,90);hook.items.length=0;hook.state='held';hook.reel=false}
+function grabNear(p,r,horizontal){let best=null,bd=r;for(const it of items){if(it.state!=='float'&&it.state!=='hooked')continue;const m=it.mesh.position;
+    const d=horizontal?Math.hypot(m.x-p.x,m.z-p.z):m.distanceTo(p)-ITEM[it.type].r*0.6;if(d<bd){bd=d;best=it}}
+  if(best){const k=hook.items.indexOf(best);if(k>=0)hook.items.splice(k,1);collect(best);return true}return false}
+function buildTarget(){aimRay(tmpA,tmpB);if(tmpB.y>-0.05)return null;const t=-tmpA.y/tmpB.y;if(t>7)return null;const x=tmpA.x+tmpB.x*t,z=tmpA.z+tmpB.z*t,i=Math.floor(x),j=Math.floor(z),b=BUILD[buildSel];
+  let ok;if(b.id==='lantern'){const tl=tiles.get(key(i,j));ok=!!tl&&!tl.lantern}else ok=!occupied(i,j)&&nearTile(i,j)&&i>=-LIM&&i<LIM&&j>=-LIM&&j<LIM;return{i,j,ok}}
+function place(){const tg=buildTarget(),b=BUILD[buildSel];if(!tg||!tg.ok){sfx.deny();return}
+  if(!canPay(b.cost)){sfx.deny();say('Need '+costStr(b.cost)+'.',4);return}
+  for(const r in b.cost)inv[r]-=b.cost[r];if(b.id==='tile')addTile(tg.i,tg.j);else if(b.id==='net'){addNet(tg.i,tg.j);say('Nets catch whatever drifts into them.',6)}else addLantern(tiles.get(key(tg.i,tg.j)));
+  sfx.thunk();buzz('right',0.6,80);drawPanel()}
+
+/* ---------- shark ---------- */
+const sharkBody=merge([
+  (()=>{const g=new THREE.SphereGeometry(1,14,10);g.scale(0.34,0.32,1.8);return tint(g,(x,y)=>y>0.02?0x47525c:0xd5dadd)})(),
+  (()=>{const g=new THREE.ConeGeometry(0.26,0.7,4);g.scale(0.22,1,1);g.rotateX(-0.45);g.translate(0,0.55,0.0);return tint(g,0x3d4750)})(),
+  (()=>{const g=new THREE.ConeGeometry(0.16,0.7,4);g.scale(1,0.2,1);g.rotateZ(-1.9);g.rotateY(-0.5);g.translate(0.5,-0.12,0.55);return tint(g,0x3d4750)})(),
+  (()=>{const g=new THREE.ConeGeometry(0.16,0.7,4);g.scale(1,0.2,1);g.rotateZ(1.9);g.rotateY(0.5);g.translate(-0.5,-0.12,0.55);return tint(g,0x3d4750)})(),
+  box(0.34,0.03,0.5,0,-0.17,1.3,0x1a0d0d),box(0.06,0.06,0.06,0.2,0.07,1.38,0x050505),box(0.06,0.06,0.06,-0.2,0.07,1.38,0x050505)]);
+const sharkTailGeo=merge([(()=>{const g=new THREE.ConeGeometry(0.2,0.9,4);g.scale(0.2,1,1);g.rotateX(-0.8);g.translate(0,0.3,-0.35);return tint(g,0x3d4750)})(),
+  (()=>{const g=new THREE.ConeGeometry(0.15,0.55,4);g.scale(0.2,1,1);g.rotateX(-2.3);g.translate(0,-0.18,-0.25);return tint(g,0x3d4750)})()]);
+const sharkG=new THREE.Group(),sharkTail=new THREE.Mesh(sharkTailGeo,MAT);sharkG.add(new THREE.Mesh(sharkBody,MAT));sharkTail.position.z=-1.65;sharkG.add(sharkTail);scene.add(sharkG);
+const shark={pos:new V3(11,0,0),yaw:0,state:'circle',timer:60,hits:0,target:null,depth:0.5,depthT:0.5,dive:0,pass:0,stateT:0,biteT:0,lungeCd:25,stand:new V3(),hitCd:0,head:new V3()};
+const wrap=a=>((a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
+function steer(tx,tz,speed,turn,dt){const dx=tx-shark.pos.x,dz=tz-shark.pos.z;shark.yaw+=clamp(wrap(Math.atan2(dx,dz)-shark.yaw),-turn*dt,turn*dt);
+  shark.pos.x+=Math.sin(shark.yaw)*speed*dt;shark.pos.z+=Math.cos(shark.yaw)*speed*dt;return Math.hypot(dx,dz)}
+function pickTarget(){const c=[];const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+  for(const [k,t] of tiles){if(t.core)continue;for(const [a,b] of dirs)if(!occupied(t.i+a,t.j+b)){c.push({k,kind:'tile',i:t.i,j:t.j,a,b});break}}
+  for(const [k,n] of nets){for(const [a,b] of dirs)if(!occupied(n.i+a,n.j+b)){c.push({k,kind:'net',i:n.i,j:n.j,a,b});break}}
+  return c.length?c[(Math.random()*c.length)|0]:null}
+function sharkFlee(t=6){shark.state='flee';shark.stateT=t;shark.depthT=1.6;shark.target=null;setDrone(0)}
+function sharkHit(hand){if(shark.hitCd>0||shark.state!=='bite')return;shark.hitCd=0.35;shark.hits++;sfx.hit();if(hand)buzz(hand,1,120);
+  if(shark.hits>=3){say('The shark backs off.',5);sharkFlee();shark.timer=rnd(55,95)}else say(`Hit! ${3-shark.hits} more.`,3)}
+function deskJab(){tone(300,200,0.08,0.1);if(shark.state==='bite'&&shark.head.distanceTo(camera.getWorldPosition(tmpA))<3)sharkHit(null)}
+function updateShark(dt,T){const s=shark,R0=raftRadius();s.hitCd-=dt;s.lungeCd-=dt;s.stateT-=dt;let speed=2.1;
+  if(s.state==='circle'){s.timer-=dt;s.dive-=dt;s.pass-=dt;
+    if(s.dive<-rnd(18,40)&&s.pass<0)s.dive=rnd(5,9);s.depthT=s.dive>0?1.5:0.5;
+    const R=s.pass>0?R0+1.3:R0+5.5,a=Math.atan2(s.pos.z,s.pos.x)+0.55;steer(Math.cos(a)*R,Math.sin(a)*R,speed,1.3,dt);
+    if(s.timer<=0){const tg=pickTarget();if(tg){s.target=tg;s.state='approach';s.hits=0;s.depthT=0.5;setDrone(1);say('SHARK! It is going for the raft.',6);
+        s.stand.set(tg.i+0.5+tg.a*2.1,0,tg.j+0.5+tg.b*2.1)}else{s.pass=14;s.timer=rnd(40,70)}}
+    for(const h of['left','right']){const H=hands[h];if(H.wet>1.6&&s.lungeCd<0&&started){s.state='lunge';s.lungeHand=h;s.depthT=0.35;s.lungeCd=30;setDrone(0.8)}}
+  }else if(s.state==='approach'){const tg=s.target,exists=(tg.kind==='tile'?tiles:nets).has(tg.k);if(!exists){sharkFlee(2);s.timer=rnd(30,50)}
+    else if(steer(s.stand.x,s.stand.z,3.6,3.2,dt)<1.2){s.state='bite';s.biteT=0}
+  }else if(s.state==='bite'){const tg=s.target,store=tg.kind==='tile'?tiles:nets,o=store.get(tg.k);
+    if(!o){sharkFlee();s.timer=rnd(50,90)}else{
+      s.pos.x+=(s.stand.x-s.pos.x)*Math.min(1,dt*3);s.pos.z+=(s.stand.z-s.pos.z)*Math.min(1,dt*3);s.yaw+=wrap(Math.atan2(-tg.a,-tg.b)-s.yaw)*Math.min(1,dt*4);s.depthT=0.12;
+      o.hp-=dt*100/9;o.mesh.rotation.z=Math.sin(T*23)*0.035;o.mesh.rotation.x=Math.cos(T*19)*0.03;
+      const pb=s.biteT;s.biteT+=dt;if(Math.floor(pb/0.85)!==Math.floor(s.biteT/0.85)){sfx.crunch();if(camera.getWorldPosition(tmpA).distanceTo(s.pos)<4){buzz('left',0.3,80);buzz('right',0.3,80)}}
+      if(o.hp<=0){tg.kind==='tile'?removeTile(tg.k):removeNet(tg.k);say(tg.kind==='tile'?'It tore a tile off the raft!':'It shredded a net!',6);sharkFlee();s.timer=rnd(60,100)}}
+  }else if(s.state==='flee'){const a=Math.atan2(s.pos.z,s.pos.x);steer(Math.cos(a)*40,Math.sin(a)*40,4.5,2,dt);if(s.stateT<=0||Math.hypot(s.pos.x,s.pos.z)>R0+12){s.state='circle';s.dive=4}
+  }else if(s.state==='lunge'){const H=hands[s.lungeHand],hp=H.ctrl?H.ctrl.getWorldPosition(tmpA):null;
+    if(!hp||H.wet<=0){sharkFlee(3)}else if(steer(hp.x,hp.z,6.5,3.5,dt)<1.9){sfx.crunch();sfx.splash();buzz(s.lungeHand,1,400);$('flash').style.opacity=0.5;setTimeout(()=>$('flash').style.opacity=0,150);say('Keep your hands out of the water.',6);sharkFlee(4)}}
+  s.depth+=(s.depthT-s.depth)*Math.min(1,dt*1.5);const biting=s.state==='bite';
+  s.pos.y=waveH(s.pos.x,s.pos.z,T)-s.depth;sharkG.position.copy(s.pos);
+  sharkG.rotation.set(biting?-0.28:0,s.yaw+Math.sin(T*3)*0.06,biting?Math.sin(T*17)*0.14:0,'YXZ');
+  sharkTail.rotation.y=Math.sin(T*(biting?14:4))*0.45;
+  s.head.set(Math.sin(s.yaw)*1.6,0.1,Math.cos(s.yaw)*1.6).add(s.pos)}
+
+/* ---------- main loop ---------- */
+const clock=new THREE.Clock();let T=0,teleHold=false;const headP=new V3();
+function pollVR(){for(const h of['left','right']){const H=hands[h],gp=H.src?.gamepad;if(!gp||!H.ctrl)continue;const b=n=>!!gp.buttons[n]?.pressed,p=H.prev;
+    const trig=b(0),grip=b(1),btnA=b(4),ax=gp.axes[2]||0;
+    if(h==='right'){if(trig&&!p.trig)primaryDown(false);if(!trig&&p.trig)primaryUp(false);if(btnA&&!p.btnA)toggleBuild();
+      if(Math.abs(ax)>0.6&&!p.axed){cycleBuild(ax>0?1:-1);p.axed=true}if(Math.abs(ax)<0.3)p.axed=false}
+    else{if(btnA&&!p.btnA)toggleBuild();teleHold=trig;if(!trig&&p.trig&&marker.visible){headP.copy(camera.getWorldPosition(tmpA));rig.position.x+=marker.position.x-headP.x;rig.position.z+=marker.position.z-headP.z;tone(600,900,0.08,0.12)}}
+    if(grip&&!p.grip){if(grabNear(H.ctrl.getWorldPosition(new V3()),0.4,false))buzz(h,0.6,70)}
+    p.trig=trig;p.grip=grip;p.btnA=btnA}}
+function frame(_t,_x,fixed){const dt=typeof fixed==="number"?fixed:Math.min(clock.getDelta(),0.05);T+=dt;U.time.value=T;
+  if(!started){elapsed+=dt*0.2;updateSky();camera.rotation.set(-0.12,Math.sin(T*0.05)*0.5,0);renderer.render(scene,camera);return}
+  elapsed+=dt;const night=updateSky();const vr=renderer.xr.isPresenting;
+  /* player */
+  if(vr)pollVR();else{camera.rotation.set(pitch,yaw,0);const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),r=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+    if(f||r){const sp=2.2*dt,nx=rig.position.x+(-Math.sin(yaw)*f+Math.cos(yaw)*r)*sp,nz=rig.position.z+(-Math.cos(yaw)*f-Math.sin(yaw)*r)*sp;
+      if(tiles.has(key(Math.floor(nx),Math.floor(rig.position.z))))rig.position.x=nx;if(tiles.has(key(Math.floor(rig.position.x),Math.floor(nz))))rig.position.z=nz}}
+  rig.updateMatrixWorld(true);
+  /* hands */
+  const R=hands.right,L=hands.left;rightHandPos(tmpA);R.hist.push({p:tmpA.clone(),t:T});while(R.hist.length>5)R.hist.shift();
+  for(const h of['left','right']){const H=hands[h];if(vr&&H.ctrl){H.ctrl.getWorldPosition(tmpA);const under=tmpA.y<waveH(tmpA.x,tmpA.z,T)&&!tiles.has(key(Math.floor(tmpA.x),Math.floor(tmpA.z)));
+      if(under&&H.wet<=0){sfx.plop();buzz(h,0.2,40)}H.wet=under?H.wet+dt:0}else H.wet=0}
+  if(vr&&L.ctrl){L.tipPrev.copy(L.tip);L.tip.set(0,0,-0.97);L.ctrl.localToWorld(L.tip);L.tipSpeed=L.tip.distanceTo(L.tipPrev)/Math.max(dt,0.001);
+    if(shark.state==='bite'&&L.tipSpeed>0.9&&L.tip.distanceTo(shark.head)<0.85)sharkHit('left');
+    panel.visible=true;L.ctrl.getWorldPosition(panel.position);panel.position.y+=0.16;panel.lookAt(camera.getWorldPosition(tmpA));
+    /* teleport marker */
+    marker.visible=false;if(teleHold){L.ctrl.getWorldPosition(tmpA);L.ctrl.getWorldQuaternion(tmpQ);tmpB.set(0,0,-1).applyQuaternion(tmpQ);
+      if(tmpB.y<-0.05){const t=-tmpA.y/tmpB.y,x=tmpA.x+tmpB.x*t,z=tmpA.z+tmpB.z*t,i=Math.floor(x),j=Math.floor(z);if(t<10&&tiles.has(key(i,j))){marker.position.set(i+0.5,0.02,j+0.5);marker.visible=true}}}
+  }else{panel.visible=false;marker.visible=false}
+  /* build ghost */
+  if(buildMode){const tg=buildTarget();ghost.visible=!!tg;if(tg){ghost.position.set(tg.i+0.5,0.02,tg.j+0.5);ghost.material.color.set(tg.ok&&canPay(BUILD[buildSel].cost)?0x66ff88:0xff5544)}}else ghost.visible=false;
+  /* hook */
+  const hp=rightHandPos(new V3());
+  if(hook.state==='held'){hook.pos.copy(hp);if(vr&&R.ctrl){R.ctrl.getWorldQuaternion(hookMesh.quaternion);hook.pos.add(tmpB.set(0,0,-0.12).applyQuaternion(hookMesh.quaternion))}else camera.getWorldQuaternion(hookMesh.quaternion)}
+  else if(hook.state==='fly'){hook.vel.y-=9.8*dt;hook.pos.addScaledVector(hook.vel,dt);hookMesh.rotation.x+=dt*6;
+    if(hook.pos.y<waveH(hook.pos.x,hook.pos.z,T)){if(tiles.has(key(Math.floor(hook.pos.x),Math.floor(hook.pos.z)))&&hook.pos.y<0.03){hook.state='held';sfx.thunk()}else{hook.state='water';sfx.splash();hookMesh.rotation.set(0.3,0,0)}}
+    if(hook.pos.distanceTo(hp)>32)retrieveHook()}
+  else{hook.pos.z+=CUR*0.25*dt;if(hook.reel){tmpA.set(hp.x-hook.pos.x,0,hp.z-hook.pos.z);const d=tmpA.length();if(d<1.0)retrieveHook();else{hook.pos.addScaledVector(tmpA.normalize(),4.6*dt);if(Math.random()<dt*12)buzz('right',0.15,25)}}
+    if(hook.state==='water'){hook.pos.y=waveH(hook.pos.x,hook.pos.z,T)+0.03;if(hook.items.length<4)for(const it of items)if(it.state==='float'&&Math.hypot(it.x-hook.pos.x,it.z-hook.pos.z)<0.75+ITEM[it.type].r*0.5){it.state='hooked';hook.items.push(it);buzz('right',0.4,50);tone(700,500,0.06,0.12);if(hook.items.length>=4)break}
+      if(hook.pos.z>40)retrieveHook()}}
+  hookMesh.position.copy(hook.pos);hookMesh.visible=!buildMode;
+  {const a=ropeGeo.attributes.position,out=hook.state!=='held';rope.visible=out;if(out){const sag=hook.reel?0.05:0.35;for(let n=0;n<12;n++){const u=n/11;a.setXYZ(n,hp.x+(hook.pos.x-hp.x)*u,hp.y+(hook.pos.y-hp.y)*u-Math.sin(u*Math.PI)*sag*(hook.state==='fly'?0.3:1),hp.z+(hook.pos.z-hp.z)*u)}a.needsUpdate=true}}
+  /* debris */
+  spawnT-=dt;if(spawnT<=0&&items.length<70){spawnItem();spawnT=rnd(1.1,2.6)}
+  for(let n=items.length-1;n>=0;n--){const it=items[n],m=it.mesh;it.t+=dt;
+    if(it.state==='float'){const i=Math.floor(it.x),jn=Math.floor(it.z+0.3);
+      if(tiles.has(key(i,jn))){if(!it.slide)it.slide=it.x>=0?1:-1;const nx=it.x+it.slide*0.35*dt;if(!tiles.has(key(Math.floor(nx+it.slide*0.25),Math.floor(it.z))))it.x=nx;it.stuck+=dt;if(it.stuck>90){killItem(it);continue}}
+      else{it.z+=CUR*dt;it.x+=Math.sin(it.t*0.3+it.ph)*0.04*dt}
+      if(nets.has(key(Math.floor(it.x),Math.floor(it.z)))){it.state='net';it.t=0}
+      if(it.z>42){killItem(it);continue}m.rotation.y+=it.spin*dt}
+    else if(it.state==='hooked'){const k=hook.items.indexOf(it);it.x+=(hook.pos.x+Math.cos(k*1.7)*0.3-it.x)*Math.min(1,dt*8);it.z+=(hook.pos.z+Math.sin(k*1.7)*0.3-it.z)*Math.min(1,dt*8)}
+    else if(it.state==='net'){if(it.t>1.2){collect(it);continue}}
+    m.position.set(it.x,waveH(it.x,it.z,T)+0.01+Math.sin(T*1.3+it.ph)*0.015,it.z);m.rotation.z=Math.sin(T*0.9+it.ph)*0.08}
+  /* shark, lights, popups */
+  updateShark(dt,T);
+  for(const t of tiles.values())if(t.lantern?.userData.light)t.lantern.userData.light.intensity=night*6*(0.92+0.08*Math.sin(T*9+t.i));
+  lampMat.color.setScalar(1).multiply(tc.set(0xffd27a)).multiplyScalar(0.45+0.55*night);
+  for(const p of pops)if(p.life>0){p.life-=dt;p.s.position.y+=dt*0.25;p.s.material.opacity=Math.min(1,p.life*1.5);if(p.life<=0)p.s.visible=false}
+  if(msgT>0){msgT-=dt;if(msgT<=0){msg=buildMode?'Trigger to place.':'';drawPanel()}}
+  if(Math.floor(elapsed/DAYLEN)!==Math.floor((elapsed-dt)/DAYLEN))say('A new day.',5);
+  renderer.render(scene,camera)}
+renderer.setAnimationLoop(frame);
+
+/* ---------- start ---------- */
+function begin(){started=true;initAudio();AC?.resume?.();$('start').style.display='none';drawPanel()}
+$('bdesk').onclick=()=>{desktop=true;begin();$('hud').style.display='block';$('cross').style.display='block';try{renderer.domElement.requestPointerLock()?.catch?.(()=>{})}catch(e){}};
+$('bvr').onclick=async()=>{try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
+    await renderer.xr.setSession(s);rig.position.set(0,0,0);camera.position.set(0,0,0);camera.rotation.set(0,0,0);desktop=false;begin();
+    s.addEventListener('end',()=>{camera.position.set(0,1.65,0);desktop=true;$('hud').style.display='block';$('cross').style.display='block'})}
+  catch(e){$('vrnote').textContent='Could not start VR here ('+(e.message||e.name)+'). Open this page directly in the headset browser.'}};
+(async()=>{let ok=false;try{ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr')}catch(e){}
+  $('bvr').disabled=!ok;$('vrnote').textContent=ok?'Headset found. Stand in the middle of your play space: the starting raft is 2 × 2 m.':'No VR available in this window. Desktop mode works here; for VR, open the page directly in your headset browser.'})();
+window.__game={items,inv,tiles,nets,shark,hook,spawnItem,collect,place:()=>place(),say,get elapsed(){return elapsed},set elapsed(v){elapsed=v},begin:()=>{desktop=true;begin()},addTile,addNet,renderer,camera,step:d=>frame(0,0,d),look:(y,p)=>{yaw=y;pitch=p}};
+</script>
+</body>
+</html>
