@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DRIFTWOOD — VR raft survival</title>
-<meta name="claude:search" content="DRIFTWOOD is a small WebXR raft survival game in the spirit of Raft. You stand on a wooden raft in an open ocean, throw a hook to fish planks, palm leaves, plastic and barrels out of the water, expand the raft, build collector nets, lanterns, a campfire and sails, upgrade your hook, and fend off a circling shark with a harpoon gun. Low-poly 3D with animated waves, clouds, rain, gulls, whales and a day and night cycle; playable in a VR headset or on desktop with mouse and keyboard.">
+<meta name="claude:search" content="DRIFTWOOD is a small WebXR raft survival game in the spirit of Raft. You stand on a wooden raft in an open ocean, throw a hook to fish planks, palm leaves, plastic and barrels out of the water, expand the raft, build collector nets, lanterns, a campfire and sails, catch rain, cook fish, upgrade your hook, and fend off a circling shark with a harpoon gun. Low-poly 3D with animated waves, clouds, rain, gulls, whales and a day and night cycle; playable in a VR headset or on desktop with mouse and keyboard.">
 <style>
 /* Plan: full-bleed 3D canvas; one start card over the live ocean; a small corner HUD for desktop play. */
 :root{--ink:#eaf4f8;--card:rgba(6,28,40,.78);--line:rgba(255,255,255,.16);--acc:#ffb347}
@@ -37,7 +37,7 @@ button{font:inherit;cursor:pointer}
 <div id="start">
   <div id="card">
     <h1>DRIFTWOOD</h1>
-    <p>Four planks, one hook, a lot of ocean. Fish debris out of the current, build out your raft, and keep an eye on the fin.</p>
+    <p>Four planks, one hook, a lot of ocean. Fish debris out of the current, find water and food, and build a raft that keeps you alive on its own.</p>
     <div class="btns">
       <button id="bvr" disabled>Enter VR</button>
       <button id="bdesk" class="alt">Play on desktop</button>
@@ -49,14 +49,14 @@ button{font:inherit;cursor:pointer}
         <li><b>B</b>: swap hook and harpoon gun. Shoot the shark from anywhere.</li>
         <li><b>A</b>: build and upgrade menu. <b>Right stick</b>: pick. <b>Right trigger</b>: place or buy.</li>
         <li><b>Grip</b> (either hand): grab debris within reach.</li>
-        <li><b>Left trigger</b>: point at a deck tile, release to step there. <b>Y</b>: raise or lower your seat height.</li>
+        <li><b>Left trigger</b>: point at a station (water, campfire, fish trap) to use it, or at a deck tile to step there. <b>Y</b>: seat height.</li>
       </ul></div>
       <div><h2>Desktop</h2><ul>
         <li><b>Mouse</b>: look. <b>WASD</b>: walk the deck.</li>
         <li><b>Click</b>: throw hook. <b>Hold click</b>: reel in.</li>
         <li><b>R</b>: swap hook and harpoon gun. <b>Space</b>: quick harpoon shot.</li>
         <li><b>B</b>: build and upgrade menu. <b>Q / E</b>: pick. <b>Click</b>: place or buy.</li>
-        <li><b>F</b>: grab nearby debris.</li>
+        <li><b>F</b>: use the station you look at, or grab nearby debris.</li>
       </ul></div>
     </div>
   </div>
@@ -71,7 +71,7 @@ button{font:inherit;cursor:pointer}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.7;display:none;pointer-events:none}
 #flash{position:fixed;inset:0;background:#b00;opacity:0;pointer-events:none;transition:opacity .4s}
 </style>
-<div id="hud"><div id="hday"></div><div class="res" id="hres"></div><div id="hbuild"></div><div class="msg" id="hmsg"></div></div>
+<div id="hud"><div id="hday"></div><div class="res" id="hres"></div><div id="hneed"></div><div id="hgoal"></div><div id="hbuild"></div><div class="msg" id="hmsg"></div></div>
 <div id="cross"></div><div id="flash"></div>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
@@ -154,7 +154,7 @@ gl_FragColor=vec4(col,1.);
 float hash(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),f.x),f.y);}
-float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*n2(p);p=p*2.03+vec2(17.,9.);a*=.5;}return s;}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<3;i++){s+=a*n2(p);p=p*2.03+vec2(17.,9.);a*=.5;}return s;}
 void main(){vec3 d=normalize(vd);float h=max(d.y,0.);vec3 col=mix(horizon,zenith,pow(h,0.55));
 float sd=max(dot(d,sunDir),0.);col+=sunCol*(smoothstep(0.9992,0.9996,sd)*3.+pow(sd,10.)*0.3+pow(sd,120.)*0.5)*(1.-night);
 float md=max(dot(d,moonDir),0.);col+=vec3(.85,.9,1.)*(smoothstep(0.9994,0.9997,md)+pow(md,300.)*0.15)*night;
@@ -172,7 +172,7 @@ const PAL={day:{z:0x2468b8,h:0xa9d4ee,d:0x05334c,s:0x1a8aa3,sun:0xfff2d2},
            ngt:{z:0x04060e,h:0x0d1828,d:0x01070d,s:0x0b2534,sun:0x8fa8d8}};
 const tc=new THREE.Color(),tc2=new THREE.Color();
 function mix3(key,dayness,setness,out){out.set(PAL.ngt[key]).lerp(tc.set(PAL.day[key]),dayness).lerp(tc2.set(PAL.set[key]),setness)}
-let elapsed=DAYLEN*0.12,rain=0,rainTarget=0,weatherT=200;
+let elapsed=DAYLEN*0.12,rain=0,rainTarget=0,weatherT=150;
 function updateSky(){
   const t=(elapsed/DAYLEN)%1,a=t<0.7?Math.PI*t/0.7:Math.PI+Math.PI*(t-0.7)/0.3;
   const sd=U.sunDir.value.set(Math.cos(a)*0.85,Math.sin(a),0.4).normalize();
@@ -212,83 +212,114 @@ const sfx={splash:()=>noiseHit(900,0.7,0.5,0.5),plop:()=>{tone(520,880,0.12,0.25
   thunder:()=>{noiseHit(90,0.4,3.2,1.4,'lowpass');noiseHit(300,0.5,0.6,0.5,'lowpass')},crackle:v=>noiseHit(rnd(1800,4200),4,0.03,v),
   whale:()=>{if(!AC)return;const o=AC.createOscillator(),g=AC.createGain(),l=AC.createOscillator(),lg=AC.createGain(),t=AC.currentTime;o.frequency.setValueAtTime(95,t);o.frequency.linearRampToValueAtTime(150,t+1.4);o.frequency.linearRampToValueAtTime(80,t+3.2);
     l.frequency.value=5;lg.gain.value=6;l.connect(lg);lg.connect(o.frequency);g.gain.setValueAtTime(0.001,t);g.gain.linearRampToValueAtTime(0.16,t+0.6);g.gain.linearRampToValueAtTime(0.001,t+3.3);o.connect(g);g.connect(master);o.start(t);l.start(t);o.stop(t+3.4);l.stop(t+3.4)},
-  spout:()=>noiseHit(1200,0.4,1.2,0.12)};
+  spout:()=>noiseHit(1200,0.4,1.2,0.12),drink:()=>{for(let k=0;k<3;k++)setTimeout(()=>tone(330,210,0.11,0.22),k*230)},eat:()=>{for(let k=0;k<3;k++)setTimeout(()=>noiseHit(900,2,0.09,0.3),k*210)},
+  bell:v=>{tone(1320,1300,1.6,v);tone(1975,1960,1.1,v*0.5)},heart:()=>{tone(70,45,0.14,0.5);setTimeout(()=>tone(60,40,0.14,0.35),190)},
+  fanfare:()=>{[523,659,784,1047].forEach((fq,k)=>setTimeout(()=>tone(fq,fq,0.5,0.2,'triangle'),k*170))}};
 function setDrone(v){if(!AC)return;droneG.gain.setTargetAtTime(v*0.5,AC.currentTime,0.6);droneG.trem.gain.setTargetAtTime(v*0.2,AC.currentTime,0.6)}
 
 /* ---------- raft ---------- */
-const key=(i,j)=>i+','+j, tiles=new Map(), nets=new Map(), LIM=5;
+const key=(i,j)=>i+','+j, tiles=new Map(), nets=new Map(), LIM=5;const raftG=new THREE.Group();scene.add(raftG);
 const woods=[0x8a623b,0x7a5632,0x94693f,0x6e4d2c,0x856040];
 function tileGeo(){const gs=[];for(let p=0;p<5;p++)gs.push(box(0.185,0.05,0.98,-0.4+p*0.2,-0.025,rnd(-0.008,0.008),woods[(Math.random()*5)|0],0,rnd(-0.012,0.012)));
   gs.push(cyl(0.1,0.98,0,-0.15,-0.3,0x5a4026,'x'),cyl(0.1,0.98,0,-0.15,0.3,0x5a4026,'x'));return merge(gs)}
-function addTile(i,j,core=false){const m=new THREE.Mesh(tileGeo(),MAT);m.position.set(i+0.5,0,j+0.5);scene.add(m);tiles.set(key(i,j),{i,j,mesh:m,core,hp:100,lantern:null})}
+function addTile(i,j,core=false){const m=new THREE.Mesh(tileGeo(),MAT);m.position.set(i+0.5,0,j+0.5);raftG.add(m);tiles.set(key(i,j),{i,j,mesh:m,core,hp:100,lantern:null})}
 for(const i of[-1,0])for(const j of[-1,0])addTile(i,j,true);
 const netFrameGeo=merge([box(0.06,0.06,1,-0.47,0,0,0x6e4d2c),box(0.06,0.06,1,0.47,0,0,0x6e4d2c),box(1,0.06,0.06,0,0,-0.47,0x6e4d2c),box(1,0.06,0.06,0,0,0.47,0x6e4d2c)]);
 const netMat=new THREE.MeshBasicMaterial({color:0xd8c9a0,wireframe:true});
 function addNet(i,j){const g=new THREE.Group();g.add(new THREE.Mesh(netFrameGeo,MAT));const n=new THREE.Mesh(new THREE.PlaneGeometry(0.9,0.9,6,6),netMat);n.rotation.x=-Math.PI/2;n.position.y=-0.03;g.add(n);
-  g.position.set(i+0.5,WL+0.08,j+0.5);scene.add(g);nets.set(key(i,j),{i,j,mesh:g,hp:100})}
+  g.position.set(i+0.5,WL+0.08,j+0.5);raftG.add(g);nets.set(key(i,j),{i,j,mesh:g,hp:100})}
 const lampGeo=merge([box(0.05,0.9,0.05,0,0.45,0,0x4a3a2a),box(0.2,0.03,0.2,0,0.9,0,0x333333),box(0.16,0.03,0.16,0,1.12,0,0x333333)]);
 const lampMat=new THREE.MeshBasicMaterial({color:0xffd27a});let lampLights=0;const MAXL=5;
 function addLantern(t){const g=new THREE.Group();g.add(new THREE.Mesh(lampGeo,MAT));const b=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.18,0.12),lampMat);b.position.y=1.01;g.add(b);
   if(lampLights<MAXL){const l=new THREE.PointLight(0xffc060,0,7,1.6);l.position.y=1.05;g.add(l);g.userData.light=l;lampLights++}
-  g.position.set(t.i+0.82,0,t.j+0.82);g.userData.kind='lantern';scene.add(g);t.lantern=g}
+  g.position.set(t.i+0.82,0,t.j+0.82);g.userData.kind='lantern';raftG.add(g);t.lantern=g}
 const fireGeo=merge([cyl(0.3,0.1,0,0.05,0,0x2e2e30,'y',0.36),box(0.5,0.07,0.07,0,0.14,0,0x4a3320,0,0.5),box(0.5,0.07,0.07,0,0.14,0,0x3d2a1a,0,-0.7),box(0.45,0.07,0.07,0,0.2,0,0x4a3320,0,2.0)]);
 const flameMat=[new THREE.MeshBasicMaterial({color:0xff7a1a,fog:false}),new THREE.MeshBasicMaterial({color:0xffd24a,fog:false})];
 function addFire(t){const g=new THREE.Group();g.add(new THREE.Mesh(fireGeo,MAT));const f1=new THREE.Mesh(new THREE.ConeGeometry(0.16,0.5,6),flameMat[0]);f1.position.y=0.42;const f2=new THREE.Mesh(new THREE.ConeGeometry(0.09,0.32,6),flameMat[1]);f2.position.y=0.36;g.add(f1,f2);g.userData.flames=[f1,f2];
   if(lampLights<MAXL){const l=new THREE.PointLight(0xff8a30,0,9,1.5);l.position.y=0.6;g.add(l);g.userData.light=l;lampLights++}
-  g.position.set(t.i+0.5,0,t.j+0.5);g.userData.kind='fire';scene.add(g);t.lantern=g}
+  g.position.set(t.i+0.5,0,t.j+0.5);g.userData.kind='fire';g.userData.cook=0;
+  const st=new THREE.Mesh(merge([box(0.02,0.02,0.9,0,0.62,0,0x3d2a1a)]),MAT),rf=new THREE.Mesh(fishGeo,MAT),cf=new THREE.Mesh(fishGeo,cookedMat);rf.position.y=cf.position.y=0.66;rf.visible=cf.visible=false;g.add(st,rf,cf);g.userData.raw=rf;g.userData.cooked=cf;raftG.add(g);t.lantern=g}
+const fishGeo=merge([(()=>{const g=new THREE.SphereGeometry(1,8,6);g.scale(0.07,0.12,0.3);return tint(g,(x,y)=>y>0.02?0x4a6f8a:0xc9d6de)})(),box(0.012,0.17,0.12,0,0,-0.33,0x3f6078)]);
+const fishItemGeo=fishGeo.clone();fishItemGeo.rotateZ(Math.PI/2);const cookedMat=new THREE.MeshLambertMaterial({color:0x9a5a22});
+const waterMat=new THREE.MeshBasicMaterial({color:0x4ab8e8});
+function bottles(g,n,x0,z0){g.userData.units=[];for(let k=0;k<n;k++){const b=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.16,8),waterMat);b.position.set(x0+k*0.13,0.08,z0);b.visible=false;g.add(b);g.userData.units.push(b)}}
+const rainGeo2=merge([cyl(0.025,1.25,-0.38,0.62,-0.38,0x6e4d2c),cyl(0.025,1.25,0.38,0.62,-0.38,0x6e4d2c),cyl(0.025,1.25,-0.38,0.62,0.38,0x6e4d2c),cyl(0.025,1.25,0.38,0.62,0.38,0x6e4d2c),
+  (()=>{const g=new THREE.ConeGeometry(0.58,0.4,4);g.rotateY(Math.PI/4);g.rotateX(Math.PI);g.translate(0,1.08,0);return tint(g,0x3b6ea8)})(),cyl(0.2,0.5,0,0.25,0,0x7d8d98,'y',0.23),cyl(0.21,0.04,0,0.42,0,0x39424a)]);
+function addRain(t){const g=new THREE.Group();g.add(new THREE.Mesh(rainGeo2,MAT));bottles(g,4,-0.2,0.42);g.userData.kind='rain';g.userData.store=0;g.position.set(t.i+0.5,0,t.j+0.5);raftG.add(g);t.lantern=g}
+const stillGeo=merge([box(0.7,0.22,0.7,0,0.11,0,0x2f3a42),box(0.6,0.02,0.6,0,0.23,0,0x1a6f8f),cyl(0.03,0.3,0.3,0.2,0.3,0x8a8f96)]);
+const glassMat=new THREE.MeshLambertMaterial({color:0xd6f2ff,transparent:true,opacity:0.4,depthWrite:false});
+function addStill(t){const g=new THREE.Group();g.add(new THREE.Mesh(stillGeo,MAT));const d=new THREE.Mesh(new THREE.SphereGeometry(0.3,10,6,0,Math.PI*2,0,Math.PI/2),glassMat);d.position.y=0.23;g.add(d);bottles(g,3,-0.13,0.44);
+  g.userData.kind='still';g.userData.store=0;g.position.set(t.i+0.5,0,t.j+0.5);raftG.add(g);t.lantern=g}
+function addTrap(i,j){const g=new THREE.Group();g.add(new THREE.Mesh(netFrameGeo,MAT));const c=new THREE.Mesh(new THREE.BoxGeometry(0.7,0.4,0.7,3,2,3),netMat);c.position.y=-0.2;g.add(c);
+  g.add(new THREE.Mesh(merge([cyl(0.09,0.14,-0.42,0.06,-0.42,0xe8642a),cyl(0.09,0.14,0.42,0.06,0.42,0xe8642a)]),MAT));g.userData.units=[];
+  for(let k=0;k<2;k++){const f=new THREE.Mesh(fishItemGeo,MAT);f.position.set(-0.15+k*0.3,0.06,0);f.rotation.y=0.5+k;f.visible=false;g.add(f);g.userData.units.push(f)}
+  g.userData.kind='trap';g.userData.store=0;g.position.set(i+0.5,WL+0.08,j+0.5);raftG.add(g);nets.set(key(i,j),{i,j,mesh:g,hp:100,trap:true})}
+function refreshProp(g){const ud=g.userData;if(ud.units)ud.units.forEach((u,k)=>u.visible=k<Math.floor(ud.store+0.001));if(ud.kind==='fire'){ud.raw.visible=ud.cook===1;ud.cooked.visible=ud.cook===2}}
+const hasProp=k=>[...tiles.values()].some(t=>t.lantern?.userData.kind===k);
 const mastGeo=merge([cyl(0.045,2.9,0,1.45,0,0x6e4d2c),cyl(0.03,1.5,0,2.75,0,0x6e4d2c,'x'),cyl(0.03,1.5,0,0.95,0,0x6e4d2c,'x')]);
 const sailMat=new THREE.MeshLambertMaterial({color:0xe9dfc4,side:THREE.DoubleSide});let sails=0;
 function addSail(t){const g=new THREE.Group();g.add(new THREE.Mesh(mastGeo,MAT));const c=new THREE.Mesh(new THREE.PlaneGeometry(1.4,1.75,7,7),sailMat);c.position.set(0,1.85,0.03);g.add(c);g.userData.cloth=c;g.userData.base=c.geometry.attributes.position.array.slice();
-  g.position.set(t.i+0.5,0,t.j+0.5);g.userData.kind='sail';scene.add(g);t.lantern=g;sails++;curMul=1+0.3*Math.min(sails,2)}
-function removeTile(k){const t=tiles.get(k);if(!t)return;scene.remove(t.mesh);if(t.lantern){if(t.lantern.userData.light)lampLights--;if(t.lantern.userData.kind==='sail'){sails--;curMul=1+0.3*Math.min(sails,2)}scene.remove(t.lantern)}tiles.delete(k);
+  g.position.set(t.i+0.5,0,t.j+0.5);g.userData.kind='sail';raftG.add(g);t.lantern=g;sails++;curMul=1+0.3*Math.min(sails,2)}
+function removeTile(k){const t=tiles.get(k);if(!t)return;raftG.remove(t.mesh);if(t.lantern){if(t.lantern.userData.light)lampLights--;if(t.lantern.userData.kind==='sail'){sails--;curMul=1+0.3*Math.min(sails,2)}raftG.remove(t.lantern)}tiles.delete(k);
   for(let n=0;n<2;n++)spawnItem('wood',t.i+rnd(0.2,0.8),t.j+rnd(0.2,0.8));sfx.splash();
   if(!renderer.xr.isPresenting){const p=camera.getWorldPosition(new V3());if(!tiles.has(key(Math.floor(p.x),Math.floor(p.z)))){let best=null,bd=1e9;for(const o of tiles.values()){const d=Math.hypot(o.i+0.5-p.x,o.j+0.5-p.z);if(d<bd){bd=d;best=o}}rig.position.set(best.i+0.5,0,best.j+0.5)}}}
-function removeNet(k){const n=nets.get(k);if(!n)return;scene.remove(n.mesh);nets.delete(k);spawnItem('wood',n.i+0.5,n.j+0.5);sfx.splash()}
+function removeNet(k){const n=nets.get(k);if(!n)return;raftG.remove(n.mesh);nets.delete(k);spawnItem('wood',n.i+0.5,n.j+0.5);sfx.splash()}
 const occupied=(i,j)=>tiles.has(key(i,j))||nets.has(key(i,j));
 const nearTile=(i,j)=>tiles.has(key(i+1,j))||tiles.has(key(i-1,j))||tiles.has(key(i,j+1))||tiles.has(key(i,j-1));
 function raftRadius(){let r=1.5;for(const t of tiles.values())r=Math.max(r,Math.hypot(t.i+0.5,t.j+0.5)+0.8);return r}
 
 /* ---------- debris ---------- */
-const inv={wood:0,leaf:0,plastic:0,scrap:0};
+const inv={wood:0,leaf:0,plastic:0,scrap:0,food:0};const need={thirst:80,hunger:80,health:100},flags={meal:false};
 const ITEM={
   wood:{geo:merge([box(0.7,0.05,0.16,0,0,0,0x9a7045),box(0.5,0.05,0.14,0.08,0.02,0.13,0x7d5a36,0,0.25)]),give:{wood:1},label:'+1 wood',r:0.3},
   leaf:{geo:merge([box(0.62,0.015,0.2,0,0,0,0x3f8f3a,0,0,0),box(0.5,0.015,0.2,0,0.005,0,0x57a84a,0,0.5),box(0.5,0.015,0.2,0,0.005,0,0x2f7a34,0,-0.5),box(0.7,0.025,0.03,0,0.01,0,0x2a5a28)]),give:{leaf:1},label:'+1 leaf',r:0.3},
   plastic:{geo:merge([cyl(0.055,0.2,0,0.02,0,0xbfe4f2,'x'),cyl(0.025,0.06,0.13,0.02,0,0x2a7fd0,'x'),box(0.3,0.01,0.22,-0.05,-0.02,0.1,0xe8e8e0,0,0.4)]),give:{plastic:1},label:'+1 plastic',r:0.25},
   barrel:{geo:merge([cyl(0.24,0.62,0,0.05,0,0xc4622a,'x'),cyl(0.25,0.05,-0.2,0.05,0,0x3a3a3a,'x'),cyl(0.25,0.05,0.2,0.05,0,0x3a3a3a,'x')]),give:{wood:2,plastic:2,scrap:2,leaf:1},label:'Barrel! +2 wood +2 plastic +2 scrap +1 leaf',r:0.45}};
+ITEM.fish={geo:fishItemGeo,give:{food:1},label:'+1 raw fish',r:0.3};
+ITEM.bird={geo:merge([box(0.14,0.1,0.36,0,0.02,0,0xf2f2f2),box(0.5,0.02,0.16,0.2,0.03,0,0xdcdfe3,0,0,0.3)]),give:{food:2},label:'+2 raw meat',r:0.3};
+ITEM.coconut={geo:merge([(()=>{const g=new THREE.SphereGeometry(0.13,8,6);return tint(g,0x6b4a2a)})()]),give:{},eat:true,label:'Coconut! Food and water',r:0.2};
 const items=[];
-function spawnItem(type,x,z){if(!type){const r=Math.random();type=r<0.44?'wood':r<0.68?'plastic':r<0.92?'leaf':'barrel'}
+function spawnItem(type,x,z){if(!type){const r=Math.random();type=r<0.40?'wood':r<0.62?'plastic':r<0.84?'leaf':r<0.92?'coconut':'barrel'}
   const m=new THREE.Mesh(ITEM[type].geo,MAT);m.rotation.y=rnd(0,6.28);scene.add(m);
   const it={type,mesh:m,x:x??rnd(-17,17)*(Math.random()<0.45?0.3:1),z:z??-48,state:'float',ph:rnd(0,6.28),spin:rnd(-0.2,0.2),slide:0,stuck:0,t:0};items.push(it);return it}
 for(let n=0;n<20;n++)spawnItem(null,rnd(-16,16),rnd(-45,-4));
 let spawnT=2;
 function killItem(it){scene.remove(it.mesh);const k=items.indexOf(it);if(k>=0)items.splice(k,1)}
-function collect(it,quiet){const d=ITEM[it.type];for(const r in d.give)inv[r]+=d.give[r];popup(d.label,it.mesh.position);if(!quiet)sfx.plop();killItem(it);drawPanel()}
+function collect(it,quiet){const d=ITEM[it.type];for(const r in d.give)inv[r]+=d.give[r];if(d.eat){need.hunger=Math.min(100,need.hunger+15);need.thirst=Math.min(100,need.thirst+18)}popup(d.label,it.mesh.position);if(!quiet)sfx.plop();killItem(it);drawPanel()}
 
 /* ---------- popups + wrist panel ---------- */
 const pops=[];for(let n=0;n<5;n++){const c=document.createElement('canvas');c.width=512;c.height=64;const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
   const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false,fog:false}));s.scale.set(1.2,0.15,1);s.visible=false;s.renderOrder=10;scene.add(s);pops.push({s,c,tex,life:0})}
 function popup(text,pos){const p=pops.reduce((a,b)=>a.life<b.life?a:b),x=p.c.getContext('2d');x.clearRect(0,0,512,64);x.font='bold 30px system-ui,sans-serif';x.textAlign='center';x.textBaseline='middle';
   x.lineWidth=6;x.strokeStyle='rgba(0,0,0,.7)';x.strokeText(text,256,32);x.fillStyle='#fff';x.fillText(text,256,32);p.tex.needsUpdate=true;p.s.position.copy(pos);p.s.position.y=Math.max(pos.y,0)+0.35;p.s.visible=true;p.life=1.6}
-const BASEBUILD=[{id:'tile',name:'Deck tile',cost:{wood:2,plastic:2}},{id:'net',name:'Collector net',cost:{wood:3,leaf:4}},{id:'lantern',name:'Lantern',cost:{wood:1,scrap:2,plastic:1}},
-  {id:'fire',name:'Campfire',cost:{wood:3,scrap:2}},{id:'sail',name:'Sail, faster current',cost:{wood:5,leaf:6}}];
+const BASEBUILD=[{id:'tile',name:'Deck tile',cost:{wood:2,plastic:2}},{id:'net',name:'Collector net',cost:{wood:3,leaf:4}},{id:'rain',name:'Rain catcher',cost:{wood:4,plastic:3,leaf:3}},
+  {id:'fire',name:'Campfire',cost:{wood:4,leaf:2}},{id:'still',name:'Water purifier',cost:{plastic:6,scrap:4,leaf:2}},{id:'trap',name:'Fish trap',cost:{wood:5,leaf:6,scrap:2}},
+  {id:'lantern',name:'Lantern',cost:{wood:1,scrap:2,plastic:1}},{id:'sail',name:'Sail, faster current',cost:{wood:5,leaf:6}}];
+const GOALS=[['Build a collector net',()=>[...nets.values()].some(n=>!n.trap)],['Build a rain catcher',()=>hasProp('rain')],['Cook and eat a fish',()=>flags.meal],['Build a water purifier',()=>hasProp('still')],
+  ['Build a fish trap',()=>[...nets.values()].some(n=>n.trap)],['Stay alive until day 3',()=>Math.floor(elapsed/DAYLEN)+1>=3]];let goalIdx=0,levelDone=false,goalT=1;
+function checkGoals(){while(!levelDone&&GOALS[goalIdx][1]()){goalIdx++;if(goalIdx>=GOALS.length){goalIdx=GOALS.length-1;levelDone=true;sfx.fanfare();say('LEVEL 1 COMPLETE. Your raft keeps you alive on its own.',14)}else{tone(660,990,0.25,0.2);say('Goal done. Next: '+GOALS[goalIdx][0],7)}}}
 const HOOKUP=[{name:'Long rope',cost:{leaf:4,plastic:2},tip:'Long rope: throws reach much further.'},{name:'Weighted hook',cost:{scrap:4,wood:3},tip:'Weighted hook: even further, wider catch.'},{name:'Winch',cost:{scrap:6,plastic:4,leaf:4},tip:'Winch: reels twice as fast, carries 6.'}];
 const HOOKT=[{mult:2.3,lob:8,rope:16},{mult:3.0,lob:11,rope:26},{mult:3.8,lob:14.5,rope:38},{mult:3.8,lob:14.5,rope:38}];let hookTier=0,tool='hook';
 const buildList=()=>hookTier<3?[...BASEBUILD,{id:'up',name:'Upgrade: '+HOOKUP[hookTier].name,cost:HOOKUP[hookTier].cost}]:BASEBUILD;
 const curBuild=()=>{const l=buildList();return l[buildSel%l.length]};
 let buildMode=false,buildSel=0,msg='Throw the hook at drifting debris.',msgT=8;
 const costStr=c=>Object.entries(c).map(([k,v])=>v+' '+k).join(', '), canPay=c=>Object.entries(c).every(([k,v])=>inv[k]>=v);
-const pc=document.createElement('canvas');pc.width=512;pc.height=256;const ptex=new THREE.CanvasTexture(pc);ptex.colorSpace=THREE.SRGBColorSpace;
-const panel=new THREE.Mesh(new THREE.PlaneGeometry(0.26,0.13),new THREE.MeshBasicMaterial({map:ptex,transparent:true,fog:false}));panel.visible=false;scene.add(panel);
+const pc=document.createElement('canvas');pc.width=512;pc.height=320;const ptex=new THREE.CanvasTexture(pc);ptex.colorSpace=THREE.SRGBColorSpace;
+const panel=new THREE.Mesh(new THREE.PlaneGeometry(0.27,0.169),new THREE.MeshBasicMaterial({map:ptex,transparent:true,fog:false}));panel.visible=false;scene.add(panel);
 function say(t,dur=5){msg=t;msgT=dur;drawPanel()}
 function drawPanel(){const day=Math.floor(elapsed/DAYLEN)+1,b=curBuild();
   const bl=buildMode?`${b.name} (${costStr(b.cost)})`:(tool==='gun'?'Harpoon gun':'Hook')+' in hand';
-  $('hday').innerHTML=`<b>DRIFTWOOD</b> · Day ${day}`;$('hres').textContent=`Wood ${inv.wood}  Leaf ${inv.leaf}  Plastic ${inv.plastic}  Scrap ${inv.scrap}`;$('hbuild').textContent=bl;$('hmsg').textContent=msg;
-  const x=pc.getContext('2d');x.clearRect(0,0,512,256);x.fillStyle='rgba(6,28,40,.85)';x.beginPath();x.roundRect(0,0,512,256,28);x.fill();
-  x.fillStyle='#ffb347';x.font='bold 30px system-ui,sans-serif';x.textBaseline='top';x.fillText('Day '+day,24,18);
-  x.fillStyle='#fff';x.font='bold 34px system-ui,sans-serif';const R=[['Wood',inv.wood],['Leaf',inv.leaf],['Plastic',inv.plastic],['Scrap',inv.scrap]];
-  R.forEach(([n,v],k)=>{x.fillStyle='#9fc3d2';x.font='22px system-ui,sans-serif';x.fillText(n,24+k*120,66);x.fillStyle='#fff';x.font='bold 40px system-ui,sans-serif';x.fillText(v,24+k*120,90)});
-  x.font='bold 24px system-ui,sans-serif';x.fillStyle=buildMode?(canPay(b.cost)?'#8fe38f':'#ff8a7a'):'#9fc3d2';x.fillText(buildMode?bl:(tool==='gun'?'Harpoon gun':'Hook')+' · B: swap · A: build',24,150,470);
-  x.font='24px system-ui,sans-serif';x.fillStyle='#eaf4f8';x.fillText(msg,24,196,470);ptex.needsUpdate=true}
+  const goal=levelDone?'Level 1 complete. Free play.':`Goal ${goalIdx+1}/${GOALS.length}: ${GOALS[goalIdx][0]}`;
+  $('hday').innerHTML=`<b>DRIFTWOOD</b> · Day ${day}`;$('hres').textContent=`Wood ${inv.wood}  Leaf ${inv.leaf}  Plastic ${inv.plastic}  Scrap ${inv.scrap}  Food ${inv.food}`;
+  $('hneed').textContent=`Water ${Math.round(need.thirst)}%  ·  Hunger ${Math.round(need.hunger)}%  ·  Health ${Math.round(need.health)}%`;$('hgoal').textContent=goal;$('hbuild').textContent=bl;$('hmsg').textContent=msg;
+  const x=pc.getContext('2d');x.clearRect(0,0,512,320);x.fillStyle='rgba(6,28,40,.85)';x.beginPath();x.roundRect(0,0,512,320,28);x.fill();x.textBaseline='top';
+  x.fillStyle='#ffb347';x.font='bold 28px system-ui,sans-serif';x.fillText('Day '+day,24,16);x.font='22px system-ui,sans-serif';x.fillText(goal,120,20,370);
+  const R=[['Wood',inv.wood],['Leaf',inv.leaf],['Plastic',inv.plastic],['Scrap',inv.scrap],['Food',inv.food]];
+  R.forEach(([n,v],k)=>{x.fillStyle='#9fc3d2';x.font='20px system-ui,sans-serif';x.fillText(n,24+k*96,58);x.fillStyle='#fff';x.font='bold 38px system-ui,sans-serif';x.fillText(v,24+k*96,80)});
+  [['Water',need.thirst,'#4ab8e8'],['Hunger',need.hunger,'#e8a04a'],['Health',need.health,'#e85a5a']].forEach(([n,v,c],k)=>{const bx=24+k*158;x.fillStyle='#9fc3d2';x.font='18px system-ui,sans-serif';x.fillText(n,bx,134);
+    x.fillStyle='rgba(255,255,255,.15)';x.fillRect(bx,158,140,14);x.fillStyle=v<20?'#ff4040':c;x.fillRect(bx,158,140*v/100,14)});
+  x.font='bold 23px system-ui,sans-serif';x.fillStyle=buildMode?(canPay(b.cost)?'#8fe38f':'#ff8a7a'):'#9fc3d2';x.fillText(buildMode?bl:(tool==='gun'?'Harpoon gun':'Hook')+' · B: swap · A: build',24,192,470);
+  x.font='23px system-ui,sans-serif';x.fillStyle='#eaf4f8';const w=msg.split(' ');let ln='',yy=232;for(const wd of w){if(x.measureText(ln+wd).width>460){x.fillText(ln,24,yy);ln='';yy+=30}ln+=wd+' '}x.fillText(ln,24,yy);ptex.needsUpdate=true}
 drawPanel();
 
 /* ---------- hands, hook, spear ---------- */
@@ -315,7 +346,7 @@ const ghost=new THREE.Mesh(new THREE.BoxGeometry(0.96,0.08,0.96),new THREE.MeshB
 
 /* desktop input */
 const keys={};let mouseDown=false,desktop=false,yaw=0,pitch=-0.15,started=false;
-addEventListener('keydown',e=>{if(!started||!desktop)return;const k=e.code;if(!keys[k]){if(k==='KeyB')toggleBuild();if(k==='KeyQ')cycleBuild(-1);if(k==='KeyE')cycleBuild(1);if(k==='KeyF')grabNear(camera.getWorldPosition(new V3()),1.9,true);if(k==='KeyR')switchTool();if(k==='Space'){e.preventDefault();shoot()}}keys[k]=true});
+addEventListener('keydown',e=>{if(!started||!desktop)return;const k=e.code;if(!keys[k]){if(k==='KeyB')toggleBuild();if(k==='KeyQ')cycleBuild(-1);if(k==='KeyE')cycleBuild(1);if(k==='KeyF'){aimRay(tmpA,tmpB);const pr=findProp(tmpA,tmpB);if(pr)useProp(pr);else grabNear(camera.getWorldPosition(new V3()),1.9,true)}if(k==='KeyR')switchTool();if(k==='Space'){e.preventDefault();shoot()}}keys[k]=true});
 addEventListener('keyup',e=>keys[e.code]=false);
 renderer.domElement.addEventListener('mousedown',e=>{if(!started||!desktop)return;if(document.pointerLockElement!==renderer.domElement){try{renderer.domElement.requestPointerLock()?.catch?.(()=>{})}catch(_){}}
   if(e.button===0){mouseDown=true;primaryDown(true)}});
@@ -339,12 +370,32 @@ function retrieveHook(){for(const it of hook.items)collect(it);if(hook.items.len
 function grabNear(p,r,horizontal){let best=null,bd=r;for(const it of items){if(it.state!=='float'&&it.state!=='hooked')continue;const m=it.mesh.position;
     const d=horizontal?Math.hypot(m.x-p.x,m.z-p.z):m.distanceTo(p)-ITEM[it.type].r*0.6;if(d<bd){bd=d;best=it}}
   if(best){const k=hook.items.indexOf(best);if(k>=0)hook.items.splice(k,1);collect(best);return true}return false}
+const fp=new V3();let useTarget=null;
+function findProp(o,d){let best=null,bd=0.978;const chk=g=>{fp.set(g.position.x,0.45,g.position.z).sub(o);const l=fp.length();if(l>9)return;const c=fp.dot(d)/l;if(c>bd){bd=c;best=g}};
+  for(const t of tiles.values()){const k=t.lantern?.userData.kind;if(k==='rain'||k==='still'||k==='fire')chk(t.lantern)}for(const n of nets.values())if(n.trap)chk(n.mesh);return best}
+function useProp(g){const ud=g.userData,k=ud.kind;
+  if(k==='rain'||k==='still'){if(ud.store>=1){ud.store-=1;need.thirst=Math.min(100,need.thirst+40);sfx.drink();say('Fresh water.',4)}else say(k==='rain'?'Empty. It fills when it rains.':'Still distilling. It works best in the sun.',5)}
+  else if(k==='trap'){const n=Math.floor(ud.store);if(n>0){ud.store-=n;inv.food+=n;popup('+'+n+' raw fish',tmpA.set(g.position.x,0.3,g.position.z));sfx.plop()}else say('The trap is still empty.',4)}
+  else if(k==='fire'){if(ud.cook===2){ud.cook=0;need.hunger=Math.min(100,need.hunger+45);flags.meal=true;sfx.eat();say('Grilled fish. Much better.',5)}else if(ud.cook===1)say('Still cooking...',3);
+    else if(inv.food>0){inv.food--;ud.cook=1;ud.cookT=18;sfx.thunk();say('Fish on the fire. Give it a moment.',5)}else say('You need raw fish. Shoot one with the harpoon gun.',6)}
+  buzz('left',0.5,60);refreshProp(g);drawPanel()}
+const fadeS=new THREE.Mesh(new THREE.SphereGeometry(0.25,12,8),new THREE.MeshBasicMaterial({color:0x000000,side:THREE.BackSide,transparent:true,opacity:0,depthTest:false,fog:false}));fadeS.renderOrder=999;fadeS.visible=false;camera.add(fadeS);
+let warnT=20,heartT=0,panelT=0;
+function updateNeeds(dt){need.thirst=Math.max(0,need.thirst-dt*100/480);need.hunger=Math.max(0,need.hunger-dt*100/660);
+  if(need.thirst<=0||need.hunger<=0){need.health-=dt*100/75;heartT-=dt;if(heartT<=0){heartT=1.1;sfx.heart();buzz('left',0.4,90);buzz('right',0.4,90)}}else if(need.thirst>20&&need.hunger>20)need.health=Math.min(100,need.health+dt*3);
+  warnT-=dt;if(warnT<=0){warnT=22;if(need.thirst<22)say(need.thirst<=0?'You are dying of thirst!':'You are thirsty. Catch rain or find a coconut.',6);else if(need.hunger<22)say(need.hunger<=0?'You are starving!':'You are hungry. Shoot a fish and cook it.',6)}
+  if(need.health<=0){for(const r in inv)inv[r]=Math.floor(inv[r]/2);need.thirst=55;need.hunger=55;need.health=60;elapsed+=DAYLEN*0.12;fadeS.material.opacity=1;fadeS.visible=true;say('You passed out. Half your supplies washed away.',12)}
+  if(fadeS.visible){fadeS.material.opacity-=dt/4;if(fadeS.material.opacity<=0)fadeS.visible=false}
+  panelT-=dt;if(panelT<=0){panelT=2;drawPanel()}goalT-=dt;if(goalT<=0){goalT=1;checkGoals()}}
 function buildTarget(){if(curBuild().id==='up')return{i:0,j:0,ok:true,none:true};aimRay(tmpA,tmpB);if(tmpB.y>-0.05)return null;const t=-tmpA.y/tmpB.y;if(t>7)return null;const x=tmpA.x+tmpB.x*t,z=tmpA.z+tmpB.z*t,i=Math.floor(x),j=Math.floor(z),b=curBuild();
-  let ok;if(b.id==='lantern'||b.id==='fire'||b.id==='sail'){const tl=tiles.get(key(i,j));ok=!!tl&&!tl.lantern&&!(b.id==='sail'&&sails>=2)}else ok=!occupied(i,j)&&nearTile(i,j)&&i>=-LIM&&i<LIM&&j>=-LIM&&j<LIM;return{i,j,ok}}
+  let ok;if(b.id==='lantern'||b.id==='fire'||b.id==='sail'||b.id==='rain'||b.id==='still'){const tl=tiles.get(key(i,j));ok=!!tl&&!tl.lantern&&!(b.id==='sail'&&sails>=2)}else ok=!occupied(i,j)&&nearTile(i,j)&&i>=-LIM&&i<LIM&&j>=-LIM&&j<LIM;return{i,j,ok}}
 function place(){const tg=buildTarget(),b=curBuild();if(!tg||!tg.ok){sfx.deny();return}
   if(!canPay(b.cost)){sfx.deny();say('Need '+costStr(b.cost)+'.',4);return}
   for(const r in b.cost)inv[r]-=b.cost[r];if(b.id==='tile')addTile(tg.i,tg.j);else if(b.id==='net'){addNet(tg.i,tg.j);say('Nets catch whatever drifts into them.',6)}else if(b.id==='up'){say(HOOKUP[hookTier].tip,7);hookTier++;buildSel=0;tone(520,1040,0.3,0.2)}
-  else if(b.id==='fire')addFire(tiles.get(key(tg.i,tg.j)));else if(b.id==='sail'){addSail(tiles.get(key(tg.i,tg.j)));say('The sail pulls debris in faster.',6)}else addLantern(tiles.get(key(tg.i,tg.j)));
+  else if(b.id==='trap'){addTrap(tg.i,tg.j);say('The trap catches a fish now and then. Point at it to empty it.',8)}
+  else if(b.id==='rain'){addRain(tiles.get(key(tg.i,tg.j)));say('It fills when it rains. Point at it with your left hand to drink.',8)}
+  else if(b.id==='still'){addStill(tiles.get(key(tg.i,tg.j)));say('Distils sea water in the sun. Point at it to drink.',8)}
+  else if(b.id==='fire'){addFire(tiles.get(key(tg.i,tg.j)));say('Point at the fire with your left hand to cook a raw fish.',8)}else if(b.id==='sail'){addSail(tiles.get(key(tg.i,tg.j)));say('The sail pulls debris in faster.',6)}else addLantern(tiles.get(key(tg.i,tg.j)));
   sfx.thunk();buzz('right',0.6,80);drawPanel()}
 
 /* ---------- shark ---------- */
@@ -370,7 +421,7 @@ function sharkHit(){const s=shark;if(s.hitCd>0)return;s.hitCd=0.3;sfx.hit();buzz
   if(s.state==='bite'||s.state==='approach'){s.hits++;if(s.hits>=3){say('The shark backs off.',5);sharkFlee();s.timer=rnd(55,95)}else say(`Hit! ${3-s.hits} more.`,3)}
   else if(s.state==='circle'){s.dive=7;s.timer+=15;say('Hit! The shark dives away.',4)}else if(s.state==='lunge')sharkFlee(4)}
 function updateShark(dt,T){const s=shark,R0=raftRadius();s.hitCd-=dt;s.lungeCd-=dt;s.stateT-=dt;let speed=2.1;
-  if(s.state==='circle'){s.timer-=dt;s.dive-=dt;s.pass-=dt;
+  if(s.state==='circle'){s.timer-=dt*(1+0.15*Math.floor(elapsed/DAYLEN));s.dive-=dt;s.pass-=dt;
     if(s.dive<-rnd(18,40)&&s.pass<0)s.dive=rnd(5,9);s.depthT=s.dive>0?1.5:0.5;
     const R=s.pass>0?R0+1.3:R0+5.5,a=Math.atan2(s.pos.z,s.pos.x)+0.55;steer(Math.cos(a)*R,Math.sin(a)*R,speed,1.3,dt);
     if(s.timer<=0){const tg=pickTarget();if(tg){s.target=tg;s.state='approach';s.hits=0;s.depthT=0.5;setDrone(1);say('SHARK! Press B for the harpoon gun.',7);
@@ -394,8 +445,8 @@ function updateShark(dt,T){const s=shark,R0=raftRadius();s.hitCd-=dt;s.lungeCd-=
   s.head.set(Math.sin(s.yaw)*1.6,0.1,Math.cos(s.yaw)*1.6).add(s.pos)}
 
 /* ---------- atmosphere: weather, gulls, islands, whale, fish, shooting stars ---------- */
-const rings=[];for(let n=0;n<10;n++){const m=new THREE.Mesh(new THREE.RingGeometry(0.42,0.5,20),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false}));m.rotation.x=-Math.PI/2;m.visible=false;scene.add(m);rings.push({m,life:0,size:1})}
-function ring(x,z,size=1){const r=rings.reduce((a,b)=>a.life<b.life?a:b);r.life=1;r.size=size;r.m.position.set(x,0,z);r.m.visible=true}
+const rings=[];for(let n=0;n<16;n++){const m=new THREE.Mesh(new THREE.RingGeometry(0.42,0.5,20),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false}));m.rotation.x=-Math.PI/2;m.visible=false;scene.add(m);rings.push({m,life:0,size:1})}
+function ring(x,z,size=1,vz=0){const r=rings.reduce((a,b)=>a.life<b.life?a:b);r.life=1;r.size=size;r.vz=vz;r.m.position.set(x,0,z);r.m.visible=true}
 const RAINN=420,rainPos=new Float32Array(RAINN*6),rainD=[];for(let n=0;n<RAINN;n++)rainD.push({x:rnd(-7,7),y:rnd(-0.3,7),z:rnd(-7,7)});
 const rainGeo=new THREE.BufferGeometry();rainGeo.setAttribute('position',new THREE.BufferAttribute(rainPos,3));
 const rainL=new THREE.LineSegments(rainGeo,new THREE.LineBasicMaterial({color:0xc6dcea,transparent:true,opacity:0,fog:false}));rainL.frustumCulled=false;rainL.visible=false;scene.add(rainL);
@@ -413,22 +464,29 @@ const whale={g:new THREE.Group(),t:-1,next:rnd(70,120),x:0,z:0,yaw:0,spouted:fal
 const fish={m:new THREE.Mesh(merge([(()=>{const g=new THREE.SphereGeometry(1,8,6);g.scale(0.05,0.09,0.2);return tint(g,0xb9c7d2)})(),box(0.01,0.12,0.09,0,0,-0.22,0x8fa0ad)]),MAT),t:-1,next:6,x:0,z:0,dx:0,dz:0};fish.m.visible=false;scene.add(fish.m);
 const starGeo=new THREE.BufferGeometry();starGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(6),3));
 const star={l:new THREE.Line(starGeo,new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:0,fog:false})),t:-1,next:20,p:new V3(),d:new V3()};star.l.frustumCulled=false;scene.add(star.l);
-let lapT=2,creakT=9,gullT=6,boltT=12;
+let lapT=2,creakT=9,gullT=6,boltT=12,wakeT=0.5;
+const swimmers=[];for(let n=0;n<5;n++){const m=new THREE.Mesh(fishGeo,MAT);m.scale.setScalar(1.25);scene.add(m);swimmers.push({m,a:rnd(0,6.28),r:rnd(5,13),sp:rnd(0.06,0.14)*(n%2?1:-1),ph:rnd(0,6),dead:0})}
+function huntHit(){for(const f of swimmers)if(f.dead<=0&&bolt.pos.distanceTo(f.m.position)<0.95){f.dead=rnd(25,50);f.m.visible=false;spawnItem('fish',f.m.position.x,f.m.position.z);ring(f.m.position.x,f.m.position.z,0.8);popup('Got one! Hook it in.',f.m.position);sfx.hit();buzz('right',0.8,90);return true}
+  for(const b of gulls)if(!(b.dead>0)&&b.g.visible&&bolt.pos.distanceTo(b.g.position)<1.0){b.dead=rnd(60,100);b.g.visible=false;spawnItem('bird',b.g.position.x,b.g.position.z);ring(b.g.position.x,b.g.position.z,1);popup('Bird down! Hook it in.',b.g.position);sfx.hit();buzz('right',0.8,90);return true}return false}
+const LMGEO=[merge([(()=>{const g=new THREE.ConeGeometry(5,15,6);g.translate(0,6,0);return tint(g,0x4a4f55)})(),(()=>{const g=new THREE.ConeGeometry(3.5,9,5);g.translate(5,3,2);return tint(g,0x3f444a)})(),(()=>{const g=new THREE.ConeGeometry(2.5,6,5);g.translate(-4,2,-2);return tint(g,0x555a60)})()]),
+  merge([cyl(0.7,1.1,0,0.4,0,0xc8382c),cyl(0.72,0.25,0,0.5,0,0xf0f0f0),cyl(0.08,1.6,0,1.7,0,0x333333),(()=>{const g=new THREE.ConeGeometry(0.3,0.5,6);g.translate(0,2.6,0);return tint(g,0xd8b24a)})()]),
+  merge([box(9,3,3.2,0,0.2,0,0x4a3320,0,0,0.22),cyl(0.22,9,1,4.5,0,0x3d2a1a),box(0.06,3.2,2.6,1.2,6,0,0xb9ad8c,0,0,0.1),box(3,0.6,3.4,-3.4,1.2,0,0x3a2818,0,0,0.22)])];
+const landmarks=[];for(let n=0;n<6;n++){const type=n%3,m=new THREE.Mesh(LMGEO[type],MAT);const side=n%2?1:-1;m.position.set(side*rnd(26,95),0,-250+n*80);m.rotation.y=rnd(0,6);scene.add(m);landmarks.push({m,type,bell:rnd(2,6)})}
 function updateAtmos(dt,T,night){
   /* weather */
-  weatherT-=dt;if(weatherT<=0){rainTarget=rainTarget?0:1;weatherT=rainTarget?rnd(80,140):rnd(240,400)}
+  weatherT-=dt;if(weatherT<=0){rainTarget=rainTarget?0:1;weatherT=rainTarget?rnd(80,130):rnd(150,280)}
   rain+=clamp(rainTarget-rain,-dt/18,dt/18);stormK=1+0.4*rain;U.storm.value=stormK;U.cover.value=0.4+0.5*rain;U.rain.value=rain;U.flash.value*=Math.exp(-dt*7);
   if(AC){amb.rainG.gain.value=rain*0.22;amb.windG.gain.value=0.035+0.02*Math.sin(T*0.23)+rain*0.1}
   rainL.visible=rain>0.03;if(rainL.visible){rainL.material.opacity=rain*0.4;rainL.position.set(headP.x,0,headP.z);for(let n=0;n<RAINN;n++){const d=rainD[n];d.y-=12*dt;d.x+=1.5*dt;if(d.y<-0.3){d.y=7;d.x=rnd(-7,7);d.z=rnd(-7,7)}
       rainPos[n*6]=d.x;rainPos[n*6+1]=d.y;rainPos[n*6+2]=d.z;rainPos[n*6+3]=d.x-0.04;rainPos[n*6+4]=d.y+0.32;rainPos[n*6+5]=d.z}rainGeo.attributes.position.needsUpdate=true}
   if(rain>0.6){boltT-=dt;if(boltT<=0){boltT=rnd(9,24);U.flash.value=1;setTimeout(()=>sfx.thunder(),rnd(600,2500))}}
   /* rings */
-  for(const r of rings)if(r.life>0){r.life-=dt*1.1;const k=1-r.life;r.m.scale.setScalar(r.size*(0.3+k*2.2));r.m.position.y=waveH(r.m.position.x,r.m.position.z,T)+0.03;r.m.material.opacity=Math.max(0,r.life)*0.7*(1-night*0.6);if(r.life<=0)r.m.visible=false}
+  for(const r of rings)if(r.life>0){r.life-=dt*1.1;r.m.position.z+=r.vz*dt;const k=1-r.life;r.m.scale.setScalar(r.size*(0.3+k*2.2));r.m.position.y=waveH(r.m.position.x,r.m.position.z,T)+0.03;r.m.material.opacity=Math.max(0,r.life)*0.7*(1-night*0.6);if(r.life<=0)r.m.visible=false}
   /* ambient sounds */
   if(started){lapT-=dt;if(lapT<=0){sfx.lap();lapT=rnd(1.2,4)/stormK}creakT-=dt;if(creakT<=0){sfx.creak();creakT=rnd(9,24)}
     if(night<0.4&&rain<0.5){gullT-=dt;if(gullT<=0){sfx.gull();gullT=rnd(7,22)}}}
   /* gulls */
-  const gv=night<0.6&&rain<0.7;for(const b of gulls){b.g.visible=gv;if(!gv)continue;b.a+=b.sp*dt*(14/b.r+0.3);const x=b.cx+Math.cos(b.a)*b.r,z=b.cz+Math.sin(b.a)*b.r;b.g.position.set(x,b.h+Math.sin(T*0.4+b.ph)*1.2,z);
+  const gv=night<0.6&&rain<0.7;for(const b of gulls){if(b.dead>0){b.dead-=dt;b.g.visible=false;continue}b.g.visible=gv;if(!gv)continue;b.a+=b.sp*dt*(14/b.r+0.3);const x=b.cx+Math.cos(b.a)*b.r,z=b.cz+Math.sin(b.a)*b.r;b.g.position.set(x,b.h+Math.sin(T*0.4+b.ph)*1.2,z);
     b.g.rotation.set(0,-b.a+(b.sp>0?0:Math.PI),(b.sp>0?-0.25:0.25),'YXZ');const glide=Math.sin(T*0.5+b.ph)>0.3,fl=glide?0.12:Math.sin(T*7+b.ph)*0.55;b.w1.rotation.z=fl;b.w2.rotation.z=-fl}
   /* islands drift with the current */
   islMat.color.copy(U.horizon.value).lerp(tc.set(0x0e2a1c),0.5*(1-night*0.5)+0.25);for(const m of islands){m.position.z+=0.35*curMul*dt;if(m.position.z>520)m.position.z=-520}
@@ -447,6 +505,16 @@ function updateAtmos(dt,T,night){
   if(star.t<0){star.next-=dt;if(star.next<=0&&night>0.8&&rain<0.3){const a=rnd(0,6.28),e=rnd(0.35,1.0);star.p.set(Math.cos(a)*Math.cos(e),Math.sin(e),Math.sin(a)*Math.cos(e)).multiplyScalar(600);star.d.set(rnd(-1,1),rnd(-0.6,-0.2),rnd(-1,1)).normalize();star.t=0}}
   else{star.t+=dt;const k=star.t/0.7,a=starGeo.attributes.position;a.setXYZ(0,star.p.x+star.d.x*k*260,star.p.y+star.d.y*k*260,star.p.z+star.d.z*k*260);a.setXYZ(1,star.p.x+star.d.x*Math.max(0,k-0.25)*260,star.p.y+star.d.y*Math.max(0,k-0.25)*260,star.p.z+star.d.z*Math.max(0,k-0.25)*260);a.needsUpdate=true;
     star.l.material.opacity=Math.sin(Math.min(1,k)*Math.PI);if(k>=1){star.t=-1;star.next=rnd(15,45);star.l.material.opacity=0}}
+  /* fish near the surface */
+  for(const f of swimmers){if(f.dead>0){f.dead-=dt;if(f.dead<=0){f.a=rnd(0,6.28);f.r=rnd(5,13);f.m.visible=true}continue}
+    f.a+=f.sp*dt*(8/f.r+0.4);const r=f.r+Math.sin(T*0.2+f.ph)*1.5,x=Math.cos(f.a)*r,z=Math.sin(f.a)*r;f.m.position.set(x,waveH(x,z,T)-0.02,z);f.m.rotation.y=-f.a+(f.sp>0?0:Math.PI)+Math.sin(T*5+f.ph)*0.25;
+    if(Math.random()<dt*0.25)ring(x,z,0.35)}
+  /* things drifting past: rocks, buoys, wrecks */
+  for(const l of landmarks){const m=l.m;m.position.z+=0.9*curMul*dt;if(m.position.z>230){m.position.z=-260;m.position.x=(Math.random()<0.5?1:-1)*rnd(26,95);m.rotation.y=rnd(0,6)}
+    if(l.type===1){m.position.y=waveH(m.position.x,m.position.z,T)-0.1;m.rotation.z=Math.sin(T*1.1)*0.12;l.bell-=dt;if(l.bell<=0){l.bell=rnd(2.5,6);const d=Math.hypot(m.position.x-headP.x,m.position.z-headP.z);if(d<70&&started)sfx.bell(0.12/(1+d*0.06))}}
+    else m.position.y=WL-(l.type===0?1:1.2)}
+  /* wake behind the raft */
+  wakeT-=dt;if(wakeT<=0){wakeT=0.45;let x0=9,x1=-9,z1=-9;for(const t of tiles.values()){x0=Math.min(x0,t.i);x1=Math.max(x1,t.i+1);z1=Math.max(z1,t.j+1)}ring(rnd(x0,x1),z1+0.2,0.5,0.9*curMul)}
 }
 
 /* ---------- main loop ---------- */
@@ -455,7 +523,7 @@ function pollVR(){for(const h of['left','right']){const H=hands[h],gp=H.src?.gam
     const trig=b(0),grip=b(1),btnA=b(4),btnB=b(5),ax=gp.axes[2]||0;
     if(h==='right'){if(trig&&!p.trig)primaryDown(false);if(!trig&&p.trig)primaryUp(false);if(btnA&&!p.btnA)toggleBuild();if(btnB&&!p.btnB)switchTool();
       if(Math.abs(ax)>0.6&&!p.axed){cycleBuild(ax>0?1:-1);p.axed=true}if(Math.abs(ax)<0.3)p.axed=false}
-    else{if(btnA&&!p.btnA)toggleBuild();if(btnB&&!p.btnB){seatUp=!seatUp;rig.position.y=seatUp?0.5:0;tone(seatUp?400:600,seatUp?600:400,0.1,0.12)}teleHold=trig;if(!trig&&p.trig&&marker.visible){headP.copy(camera.getWorldPosition(tmpA));rig.position.x+=marker.position.x-headP.x;rig.position.z+=marker.position.z-headP.z;tone(600,900,0.08,0.12)}}
+    else{if(btnA&&!p.btnA)toggleBuild();if(btnB&&!p.btnB){seatUp=!seatUp;rig.position.y=seatUp?0.5:0;tone(seatUp?400:600,seatUp?600:400,0.1,0.12)}teleHold=trig;if(!trig&&p.trig&&marker.visible&&useTarget)useProp(useTarget);else if(!trig&&p.trig&&marker.visible){headP.copy(camera.getWorldPosition(tmpA));rig.position.x+=marker.position.x-headP.x;rig.position.z+=marker.position.z-headP.z;tone(600,900,0.08,0.12)}}
     if(grip&&!p.grip){if(grabNear(H.ctrl.getWorldPosition(new V3()),0.4,false))buzz(h,0.6,70)}
     p.trig=trig;p.grip=grip;p.btnA=btnA;p.btnB=btnB}}
 function frame(_t,_x,fixed){const dt=typeof fixed==="number"?fixed:Math.min(clock.getDelta(),0.05);T+=dt;U.time.value=T;
@@ -470,10 +538,10 @@ function frame(_t,_x,fixed){const dt=typeof fixed==="number"?fixed:Math.min(cloc
   const R=hands.right,L=hands.left;rightHandPos(tmpA);R.hist.push({p:tmpA.clone(),t:T});while(R.hist.length>5)R.hist.shift();
   for(const h of['left','right']){const H=hands[h];if(vr&&H.ctrl){H.ctrl.getWorldPosition(tmpA);const under=tmpA.y<waveH(tmpA.x,tmpA.z,T)&&!tiles.has(key(Math.floor(tmpA.x),Math.floor(tmpA.z)));
       if(under&&H.wet<=0){sfx.plop();buzz(h,0.2,40)}H.wet=under?H.wet+dt:0}else H.wet=0}
-  if(vr&&L.ctrl){panel.visible=true;L.ctrl.getWorldPosition(panel.position);panel.position.y+=0.16;panel.lookAt(camera.getWorldPosition(tmpA));
+  if(vr&&L.ctrl){panel.visible=true;L.ctrl.getWorldPosition(panel.position);panel.position.y+=0.19;panel.lookAt(camera.getWorldPosition(tmpA));
     /* teleport marker */
-    marker.visible=false;if(teleHold){L.ctrl.getWorldPosition(tmpA);L.ctrl.getWorldQuaternion(tmpQ);tmpB.set(0,0,-1).applyQuaternion(tmpQ);
-      if(tmpB.y<-0.05){const t=-tmpA.y/tmpB.y,x=tmpA.x+tmpB.x*t,z=tmpA.z+tmpB.z*t,i=Math.floor(x),j=Math.floor(z);if(t<10&&tiles.has(key(i,j))){marker.position.set(i+0.5,0.02,j+0.5);marker.visible=true}}}
+    marker.visible=false;useTarget=null;if(teleHold){L.ctrl.getWorldPosition(tmpA);L.ctrl.getWorldQuaternion(tmpQ);tmpB.set(0,0,-1).applyQuaternion(tmpQ);useTarget=findProp(tmpA,tmpB);
+      if(useTarget){marker.position.set(useTarget.position.x,0.04,useTarget.position.z);marker.material.color.set(0xffd24a);marker.visible=true}else if(tmpB.y<-0.05){marker.material.color.set(0x8fe3ff);const t=-tmpA.y/tmpB.y,x=tmpA.x+tmpB.x*t,z=tmpA.z+tmpB.z*t,i=Math.floor(x),j=Math.floor(z);if(t<10&&tiles.has(key(i,j))){marker.position.set(i+0.5,0.02,j+0.5);marker.visible=true}}}
   }else{panel.visible=false;marker.visible=false}
   /* build ghost */
   if(buildMode){const tg=buildTarget();ghost.visible=!!tg&&!tg.none;if(tg){ghost.position.set(tg.i+0.5,0.02,tg.j+0.5);ghost.material.color.set(tg.ok&&canPay(curBuild().cost)?0x66ff88:0xff5544)}}else ghost.visible=false;
@@ -492,6 +560,7 @@ function frame(_t,_x,fixed){const dt=typeof fixed==="number"?fixed:Math.min(cloc
     const wh=waveH(bolt.pos.x,bolt.pos.z,T);if(!bolt.wet&&bolt.pos.y<wh){bolt.wet=true;ring(bolt.pos.x,bolt.pos.z,0.6);noiseHit(1200,1,0.2,0.2);bolt.vel.multiplyScalar(0.5)}
     const s=shark,fx=Math.sin(s.yaw),fz=Math.cos(s.yaw),rx=bolt.pos.x-s.pos.x,rz=bolt.pos.z-s.pos.z,al=clamp(rx*fx+rz*fz,-1.7,1.7),ddx=rx-fx*al,ddz=rz-fz*al,ddy=bolt.pos.y-s.pos.y;
     if(ddx*ddx+ddz*ddz+ddy*ddy*0.6<0.75*0.75){sharkHit();popup('Hit!',bolt.pos);bolt.on=false;bolt.mesh.visible=false}
+    else if(huntHit()){bolt.on=false;bolt.mesh.visible=false}
     else if(bolt.life>3||bolt.pos.y<wh-1.6){bolt.on=false;bolt.mesh.visible=false}}
   {const a=ropeGeo.attributes.position,out=hook.state!=='held';rope.visible=out;if(out){const sag=hook.reel?0.05:0.35;for(let n=0;n<12;n++){const u=n/11;a.setXYZ(n,hp.x+(hook.pos.x-hp.x)*u,hp.y+(hook.pos.y-hp.y)*u-Math.sin(u*Math.PI)*sag*(hook.state==='fly'?0.3:1),hp.z+(hook.pos.z-hp.z)*u)}a.needsUpdate=true}}
   /* debris */
@@ -500,14 +569,18 @@ function frame(_t,_x,fixed){const dt=typeof fixed==="number"?fixed:Math.min(cloc
     if(it.state==='float'){const i=Math.floor(it.x),jn=Math.floor(it.z+0.3);
       if(tiles.has(key(i,jn))){if(!it.slide)it.slide=it.x>=0?1:-1;const nx=it.x+it.slide*0.35*dt;if(!tiles.has(key(Math.floor(nx+it.slide*0.25),Math.floor(it.z))))it.x=nx;it.stuck+=dt;if(it.stuck>90){killItem(it);continue}}
       else{it.z+=CUR*curMul*dt;it.x+=Math.sin(it.t*0.3+it.ph)*0.04*dt}
-      if(nets.has(key(Math.floor(it.x),Math.floor(it.z)))){it.state='net';it.t=0}
+      {const nn=nets.get(key(Math.floor(it.x),Math.floor(it.z)));if(nn&&!nn.trap){it.state='net';it.t=0}}
       if(it.z>42){killItem(it);continue}m.rotation.y+=it.spin*dt}
     else if(it.state==='hooked'){const k=hook.items.indexOf(it);it.x+=(hook.pos.x+Math.cos(k*1.7)*0.3-it.x)*Math.min(1,dt*8);it.z+=(hook.pos.z+Math.sin(k*1.7)*0.3-it.z)*Math.min(1,dt*8)}
     else if(it.state==='net'){if(it.t>1.2){collect(it);continue}}
     m.position.set(it.x,waveH(it.x,it.z,T)+0.01+Math.sin(T*1.3+it.ph)*0.015,it.z);m.rotation.z=Math.sin(T*0.9+it.ph)*0.08}
   /* shark, lights, popups */
-  updateShark(dt,T);
+  updateNeeds(dt);updateShark(dt,T);
+  for(const n of nets.values())if(n.trap){const ud=n.mesh.userData,b=Math.floor(ud.store);ud.store=Math.min(2,ud.store+dt/80);if(Math.floor(ud.store)!==b){refreshProp(n.mesh);say('Something is in the fish trap.',5)}}
+  raftG.position.y=Math.sin(T*0.9)*0.012*stormK;raftG.rotation.x=Math.sin(T*0.7+1)*0.005*stormK;raftG.rotation.z=Math.sin(T*0.83)*0.005*stormK;
   for(const t of tiles.values()){const pr=t.lantern;if(!pr)continue;const ud=pr.userData;
+    if(ud.kind==='rain'||ud.kind==='still'){const b=Math.floor(ud.store);ud.store=ud.kind==='rain'?Math.min(4,ud.store+rain*dt/10):Math.min(3,ud.store+dt*((1-night)*(1-rain*0.7)/45+0.004));if(Math.floor(ud.store)!==b)refreshProp(pr)}
+    if(ud.kind==='fire'&&ud.cook===1){ud.cookT-=dt;if(ud.cookT<=0){ud.cook=2;refreshProp(pr);tone(700,900,0.15,0.15);say('Your fish is ready. Point at the fire to eat.',6)}}
     if(ud.kind==='lantern'){if(ud.light)ud.light.intensity=night*6*(0.92+0.08*Math.sin(T*9+t.i))}
     else if(ud.kind==='fire'){const fl=0.8+0.2*Math.sin(T*13+t.i)+0.15*Math.sin(T*31);ud.flames[0].scale.set(fl,0.8+0.5*fl*Math.abs(Math.sin(T*7+t.j)),fl);ud.flames[1].scale.y=0.7+0.6*Math.abs(Math.sin(T*11));
       if(ud.light)ud.light.intensity=(2.5+5*night)*fl;const dd=Math.hypot(pr.position.x-headP.x,pr.position.z-headP.z);if(Math.random()<dt*9&&dd<6)sfx.crackle(0.12/(1+dd))}
@@ -529,7 +602,7 @@ $('bvr').onclick=async()=>{try{const s=await navigator.xr.requestSession('immers
   catch(e){$('vrnote').textContent='Could not start VR here ('+(e.message||e.name)+'). Open this page directly in the headset browser.'}};
 (async()=>{let ok=false;try{ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr')}catch(e){}
   $('bvr').disabled=!ok;$('vrnote').textContent=ok?'Headset found. Stand in the middle of your play space: the starting raft is 2 × 2 m.':'No VR available in this window. Desktop mode works here; for VR, open the page directly in your headset browser.'})();
-window.__game={get rainTarget(){return rainTarget},set rainTarget(v){rainTarget=v;weatherT=999},whale,shoot,switchTool,addFire,addSail,items,inv,tiles,nets,shark,hook,spawnItem,collect,place:()=>place(),say,get elapsed(){return elapsed},set elapsed(v){elapsed=v},begin:()=>{desktop=true;begin()},addTile,addNet,renderer,camera,step:d=>frame(0,0,d),look:(y,p)=>{yaw=y;pitch=p}};
+window.__game={need,flags,useProp,addRain,addStill,addTrap,swimmers,gulls,bolt,get goal(){return goalIdx},get rainTarget(){return rainTarget},set rainTarget(v){rainTarget=v;weatherT=999},whale,shoot,switchTool,addFire,addSail,items,inv,tiles,nets,shark,hook,spawnItem,collect,place:()=>place(),say,get elapsed(){return elapsed},set elapsed(v){elapsed=v},begin:()=>{desktop=true;begin()},addTile,addNet,renderer,camera,step:d=>frame(0,0,d),look:(y,p)=>{yaw=y;pitch=p}};
 </script>
 </body>
 </html>
