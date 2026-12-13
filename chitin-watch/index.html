@@ -325,7 +325,7 @@ const consoleM=new THREE.Mesh(new THREE.PlaneGeometry(0.5,0.3125),new THREE.Mesh
 
 /* ---------- game state ---------- */
 const MAXB=360,bugs=[];for(let i=0;i<MAXB;i++)bugs.push({alive:false});
-let state='idle',integrity=100,wave=0,kills=0,scrap=60,alive=0,spawnLeft=0,spawnRate=0,spawnAcc=0,brutesLeft=0,flyLeft=0,flyT=0,lull=4,lullOn=true,waveLanes=[0],overT=0,best=0,alertT=0,alertTxt='',hurt=0,sieging=0,clangT=0,climbers=0,climbT=0,tickT=0,heartT=0,hintT=-1,toldFly=false;
+let state='idle',integrity=100,wave=0,kills=0,scrap=60,alive=0,spawnLeft=0,spawnRate=0,spawnAcc=0,brutesLeft=0,flyLeft=0,flyT=0,lull=4,lullOn=true,waveLanes=[0],overT=0,best=0,alertT=0,alertTxt='',hurt=0,sieging=0,clangT=0,climbers=0,climbT=0,tickT=0,heartT=0,hintT=-1,toldFly=false,toldJam=false;
 try{best=+localStorage.getItem('chitinwatch.best')||0}catch(e){}
 let heat=0,hot=false,fireCd=0,sinceFire=9,strikeCd=0,gunYaw=0,gunPitch=-0.26,tYaw=0,tPitch=-0.26,manned=false,recoil=0,barrelN=0;
 function alert(t,d){alertTxt=t;alertT=d;sfx.alarm()}
@@ -339,17 +339,19 @@ const bugIM=[new THREE.InstancedMesh(bugGeo(1),MAT,MAXB),new THREE.InstancedMesh
 // stripe and eyes are unlit, so in the dark the swarm shows up as a tide of small lights
 const glowIM=new THREE.InstancedMesh(merge([box(0.13,0.05,0.85,0,0.88,-0.55,0x9dff5c),box(0.08,0.07,0.06,0.12,0.5,0.82,0xff4030),box(0.08,0.07,0.06,-0.12,0.5,0.82,0xff4030)]),GLOWV,MAXB);
 const shadowIM=new THREE.InstancedMesh(flatCircle,new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.3,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),MAXB);
+for(let i=0;i<MAXB;i++)glowIM.setColorAt(i,tc.set(0xffffff));
 for(const m of[...bugIM,glowIM,shadowIM]){m.frustumCulled=false;m.count=0;scene.add(m)}
-function spawnBug(lane,d,brute){const b=bugs.find(b=>!b.alive);if(!b)return null;const L=LANES[lane];
-  Object.assign(b,{alive:true,lane,d,off:rnd(-1,1),speed:brute?rnd(4.2,5):rnd(6.8,9.6),hp:brute?9:1,brute,sc:brute?rnd(2.8,3.3):rnd(1.15,1.6),st:0,sub:0,ph:rnd(0,6.28),yaw:0,pitch:0,tx:0,tz:0,t:0,arr:false,emerge:d<1?1:0,front:1,side:1});
+function spawnBug(lane,d,brute,runner){const b=bugs.find(b=>!b.alive);if(!b)return null;const L=LANES[lane];
+  Object.assign(b,{alive:true,lane,d,off:rnd(-1,1),speed:brute?rnd(4.2,5):runner?rnd(11,13):rnd(6.8,9.6)*(1+Math.min(0.25,wave*0.02)),hp:brute?9+2*wave:runner?2+0.6*wave:1+0.22*Math.max(0,wave-1),brute,runner:!!runner,sc:brute?rnd(2.8,3.3):runner?0.95:rnd(1.15,1.6),st:0,sub:0,ph:rnd(0,6.28),yaw:0,pitch:0,tx:0,tz:0,t:0,arr:false,emerge:d<1?1:0,front:1,side:1});
   const p=lanePos(L,d);b.x=p.x+p.dz*b.off*L.w*0.78;b.z=p.z-p.dx*b.off*L.w*0.78;b.y=G;alive++;return b}
-function killBug(b,quiet){if(!b.alive)return;b.alive=false;alive--;if(b.st>=2)climbers--;if(!quiet){kills++;scrap+=b.brute?4:1;bpos.set(b.x,b.y+0.5*b.sc,b.z);burst(bpos,b.brute?12:b.st>=2?10:4,0x8dff5c,b.st>=2?2.5:5*b.sc,0.7,b.st>=2?0.12:0.8*b.sc,9);
+let autoK=false;const maxClimb=()=>wave<2?1:wave<4?2:wave<7?3:4,RUNC=new THREE.Color(1,0.3,0.25),WHT=new THREE.Color(1,1,1);
+function killBug(b,quiet,auto){if(!b.alive)return;b.alive=false;alive--;if(b.st>=2)climbers--;if(!quiet){kills++;if(!auto&&!autoK)scrap+=b.brute?4:b.runner?3:1;bpos.set(b.x,b.y+0.5*b.sc,b.z);burst(bpos,b.brute?12:b.st>=2?10:4,0x8dff5c,b.st>=2?2.5:5*b.sc,0.7,b.st>=2?0.12:0.8*b.sc,9);
     if(b.st>=2){sfx.squish();buzz('left',0.5,60);buzz('right',0.5,60)}else if(Math.random()<0.45)decal(b.x,b.z,0.9*b.sc,0x2c5a1c)}}
 function updateBugs(dt,T){let nA=0,nB=0,nS=0,n=0;sieging=0;const A=LANES[0];
   for(const b of bugs){if(!b.alive)continue;const L=LANES[b.lane];let bob=1;
-    if(b.st===0){let sp=b.speed;for(const f of pads)if(f.kind==='field'&&f.lvl&&f.lane===b.lane&&Math.abs(b.d-f.d)<5){sp*=b.brute?0.7:f.lvl>1?0.3:0.42;if(f.lvl>1){b.hp-=0.9*dt;if(b.hp<=0){killBug(b);break}}}
+    if(b.st===0){let sp=b.speed;for(const f of pads)if(f.kind==='field'&&f.lvl&&f.lane===b.lane&&Math.abs(b.d-f.d)<5){sp*=b.brute||b.runner?0.75:f.lvl>1?0.45:0.6;if(f.lvl>1){b.hp-=0.4*dt;if(b.hp<=0){killBug(b,false,true);break}}}
       if(!b.alive)continue;b.d+=sp*dt;if(b.emerge>0)b.emerge-=dt*0.8;
-      if(b.d>=L.len){if(L.join!=null){b.off*=L.w/A.w;b.lane=0;b.d=A.cum[L.join]}else{b.st=1;b.tx=rnd(-14,14);b.tz=rnd(-21,-5)}}
+      if(b.d>=L.len){if(L.join!=null){b.off*=L.w/A.w;b.lane=0;b.d=A.cum[L.join]}else if(b.runner&&climbers<maxClimb()){b.st=2;b.side=Math.random()<0.5?-1:1;b.front=Math.random()<0.35?-1:1;climbers++;alert('RUNNER ON THE TOWER '+(b.front<0?'BEHIND ':'')+(b.side<0?'LEFT':'RIGHT'),6)}else{b.st=1;b.tx=rnd(-14,14);b.tz=rnd(-21,-5)}}
       else{const p=lanePos(L,b.d),o=(b.off+0.14*Math.sin(T*0.45+b.ph))*L.w*0.78,tx=p.x+p.dz*o,tz=p.z-p.dx*o,k=Math.min(1,dt*4);
         b.x+=(tx-b.x)*k;b.z+=(tz-b.z)*k;b.yaw=Math.atan2(p.dx,p.dz);b.y=G+0.45*(sampleH(b.x,b.z)-G)-Math.max(0,b.emerge)*1.6*b.sc}}
     else if(b.st===1){const dx=b.tx-b.x,dz=b.tz-b.z,dd=Math.hypot(dx,dz);
@@ -368,35 +370,39 @@ function updateBugs(dt,T){let nA=0,nB=0,nS=0,n=0;sieging=0;const A=LANES[0];
         if(k>=1){damage(4,true);sfx.bite();sfx.screech(0.25);b.sub=3;b.t=1.1}}
       else{b.pitch=0;b.y=Math.max(0.02,b.y-5*dt);if(dd<1.3){b.x=clamp(b.x-dx/dd*2.4*dt,-1.6,1.6);b.z=clamp(b.z-dz/dd*2.4*dt,-1.5,1.7)}b.t-=dt;if(b.t<=0)b.sub=0}}
     const ph=T*(b.st===1&&b.arr?5:13)+b.ph;be.set(b.pitch,b.yaw+Math.sin(ph*0.7)*0.1*bob,0);bq.setFromEuler(be);bs.setScalar(b.sc);
-    bpos.set(b.x,b.y+Math.abs(Math.sin(ph))*0.07*b.sc*bob,b.z);bm.compose(bpos,bq,bs);glowIM.setMatrixAt(n++,bm);
+    bpos.set(b.x,b.y+Math.abs(Math.sin(ph))*0.07*b.sc*bob,b.z);bm.compose(bpos,bq,bs);glowIM.setColorAt(n,b.runner?RUNC:WHT);glowIM.setMatrixAt(n++,bm);
     if(Math.sin(ph)>0)bugIM[0].setMatrixAt(nA++,bm);else bugIM[1].setMatrixAt(nB++,bm);
     if(b.st<2){bm.makeScale(b.sc*1.05,1,b.sc*1.05);bm.setPosition(b.x,b.y+0.06+(b.st?0:0.1),b.z);shadowIM.setMatrixAt(nS++,bm)}}
-  bugIM[0].count=nA;bugIM[1].count=nB;glowIM.count=n;shadowIM.count=nS;bugIM[0].instanceMatrix.needsUpdate=bugIM[1].instanceMatrix.needsUpdate=glowIM.instanceMatrix.needsUpdate=shadowIM.instanceMatrix.needsUpdate=true;
+  bugIM[0].count=nA;bugIM[1].count=nB;glowIM.count=n;shadowIM.count=nS;bugIM[0].instanceMatrix.needsUpdate=bugIM[1].instanceMatrix.needsUpdate=glowIM.instanceMatrix.needsUpdate=shadowIM.instanceMatrix.needsUpdate=glowIM.instanceColor.needsUpdate=true;
   if(sieging>0){damage(sieging*0.022*dt);clangT-=dt;if(clangT<=0){clangT=rnd(0.25,0.7);sfx.clang()}}
   // besiegers go up the tower legs: more of them, from all four corners, as the waves go on
-  climbT-=dt;if(climbT<=0){climbT=rnd(5,8)-Math.min(3.5,wave*0.5);const maxC=wave<2?1:wave<3?2:wave<5?3:4;
+  climbT-=dt;if(climbT<=0){climbT=rnd(5,8)-Math.min(3.5,wave*0.5);const maxC=maxClimb();
     if(climbers<maxC){const c=bugs.find(b=>b.alive&&b.st===1&&b.arr&&!b.brute);if(c){c.st=2;c.side=Math.random()<0.5?-1:1;c.front=wave>=2&&Math.random()<0.35?-1:1;climbers++;alert('CLIMBER '+(c.front<0?'BEHIND ':'')+(c.side<0?'LEFT':'RIGHT'),6)}}}
   // the scratching on the tower leg gets faster the higher the climber is
   let hi=-99;for(const b of bugs)if(b.alive&&b.st===2&&b.pitch<0)hi=Math.max(hi,b.y);
   if(hi>-99){tickT-=dt;if(tickT<=0){const k=(hi-G)/24;tickT=lerp(0.34,0.07,k);sfx.tick(lerp(0.05,0.3,k))}}}
 
 /* ---------- flyers ---------- */
-const MAXF=12,flyers=[];for(let i=0;i<MAXF;i++)flyers.push({alive:false});
+const MAXF=16,flyers=[];for(let i=0;i<MAXF;i++)flyers.push({alive:false});
 function flyGeo(p){return merge([ico(0.17,0.15,0.5,0,0,-0.15,0x241a2e,0),ico(0.14,0.12,0.16,0,0.02,0.42,0x3a2440,0),cone(0.05,0.4,0,-0.02,-0.8,0xd8c7a0,-Math.PI/2,0,4),
   box(1.0,0.015,0.34,0.6,0.08+p*0.2,0,0x9fb6c8,0,0,p*0.42),box(1.0,0.015,0.34,-0.6,0.08+p*0.2,0,0x9fb6c8,0,0,-p*0.42)])}
 const flyIM=[new THREE.InstancedMesh(flyGeo(1),MAT,MAXF),new THREE.InstancedMesh(flyGeo(-0.6),MAT,MAXF)];
 const flyGlow=new THREE.InstancedMesh(merge([box(0.12,0.1,0.3,0,0,-0.45,0xff5a30),box(0.07,0.06,0.05,0.08,0.05,0.55,0xff4030),box(0.07,0.06,0.05,-0.08,0.05,0.55,0xff4030)]),GLOWV,MAXF);
 for(const m of[...flyIM,flyGlow]){m.frustumCulled=false;m.count=0;scene.add(m)}
 function spawnFlyer(){const f=flyers.find(f=>!f.alive);if(!f)return null;const [x,z]=LANES[(Math.random()*3)|0].pts[0];
-  Object.assign(f,{alive:true,x:x+rnd(-8,8),y:rnd(14,26),z:z+rnd(-8,8),vx:0,vy:0,vz:1,st:0,t:0,ang:0,rad:rnd(8,13),dir:Math.random()<0.5?-1:1,ph:rnd(0,6.28)});
+  Object.assign(f,{alive:true,x:x+rnd(-8,8),y:rnd(14,26),z:z+rnd(-8,8),vx:0,vy:0,vz:1,st:0,t:0,ang:0,rad:rnd(8,13),dir:Math.random()<0.5?-1:1,ph:rnd(0,6.28),pad:null});
+  if(wave>=3&&Math.random()<0.4){const c=pads.filter(p=>p.kind==='sentry'&&p.lvl&&!p.jam&&!flyers.some(o=>o.alive&&o!==f&&o.pad===p));if(c.length){f.pad=c[(Math.random()*c.length)|0];f.st=4}}
   if(!toldFly){toldFly=true;banner('FLYERS','They dive at you: shoot them with your sidearm',5)}return f}
-function killFlyer(f){if(!f.alive)return;f.alive=false;kills++;scrap+=2;bpos.set(f.x,f.y,f.z);burst(bpos,9,0x8dff5c,4,0.6,0.25,9);sfx.squish()}
+function killFlyer(f){if(!f.alive)return;f.alive=false;if(f.pad){if(f.pad.jam===f){f.pad.jam=null;alert('SENTRY BACK ONLINE',2)}f.pad=null}kills++;scrap+=2;bpos.set(f.x,f.y,f.z);burst(bpos,9,0x8dff5c,4,0.6,0.25,9);sfx.squish()}
 function updateFlyers(dt,T){let nA=0,nB=0,n=0;
   for(const f of flyers){if(!f.alive)continue;let tx,ty,tz,sp;
     if(f.st===0){tx=0;ty=7;tz=0;sp=15;if(Math.hypot(f.x,f.z)<17){f.st=1;f.ang=Math.atan2(f.z,f.x);f.t=rnd(2.5,5.5)}}
     else if(f.st===1){f.ang+=dt*0.9*f.dir;tx=Math.cos(f.ang)*f.rad;tz=Math.sin(f.ang)*f.rad;ty=4.5+Math.sin(T*1.3+f.ph)*1.6;sp=11;f.t-=dt;if(f.t<=0){f.st=2;sfx.buzz()}}
     else if(f.st===2){tx=headP.x;ty=headP.y-0.1;tz=headP.z;sp=10;if(Math.hypot(f.x-tx,f.y-ty,f.z-tz)<0.6){damage(4,true);sfx.bite();sfx.screech(0.2);f.st=3;f.t=1.3}}
-    else{tx=f.x*3;ty=f.y+6;tz=f.z*3;sp=9;f.t-=dt;if(f.t<=0){f.st=1;f.ang=Math.atan2(f.z,f.x);f.t=rnd(3,6)}}
+    else if(f.st===3){tx=f.x*3;ty=f.y+6;tz=f.z*3;sp=9;f.t-=dt;if(f.t<=0){f.st=1;f.ang=Math.atan2(f.z,f.x);f.t=rnd(3,6)}}
+    else{const p=f.pad;if(!p||!p.lvl){f.pad=null;f.st=0;continue}tx=p.x;ty=p.y+4.4;tz=p.z;sp=f.st===5?0:16;
+      if(f.st===4&&Math.hypot(f.x-tx,f.y-ty,f.z-tz)<1.2){f.st=5;p.jam=f;sfx.screech(0.15);if(!toldJam){toldJam=true;banner('SENTRY JAMMED','Flyers latch onto your guns: shoot them off',6)}else alert('SENTRY JAMMED',4)}
+      if(f.st===5){f.x=tx+Math.sin(T*9+f.ph)*0.15;f.y=ty;f.z=tz}}
     const dx=tx-f.x,dy=ty-f.y,dz=tz-f.z,dd=Math.hypot(dx,dy,dz)||1,k=Math.min(1,dt*(f.st===2?6:2.5));
     f.vx+=(dx/dd-f.vx)*k;f.vy+=(dy/dd-f.vy)*k;f.vz+=(dz/dd-f.vz)*k;f.x+=f.vx*sp*dt;f.y+=f.vy*sp*dt;f.z+=f.vz*sp*dt;
     be.set(-Math.atan2(f.vy,Math.hypot(f.vx,f.vz)),Math.atan2(f.vx,f.vz),0);bq.setFromEuler(be);bs.setScalar(1.25);bpos.set(f.x,f.y,f.z);bm.compose(bpos,bq,bs);flyGlow.setMatrixAt(n++,bm);
@@ -428,6 +434,7 @@ function hitSac(i,dmg,p){const s=COL.sacs[i];if(s.hp<=0||COL.st==='dying')return
 function updateColossus(dt,T){const c=COL;if(!c.on)return;const A=LANES[0];c.t+=dt;let bobY=0,pitch=0;
   if(c.st==='walk'){if(c.stagger>0)c.stagger-=dt;else{c.d+=3*dt;c.ph+=dt*1.5;const sn=Math.sin(c.ph*2);if(sn>0!==c.lastSn>0){const dist=Math.hypot(c.x,c.z);sfx.step(clamp(1.3-dist/280,0.12,1.1));if(dist<130){buzz('left',0.25,50);buzz('right',0.25,50)}
         const p=lanePos(A,c.d);bpos.set(p.x+rnd(-9,9),G+0.5,p.z+rnd(-6,6));burst(bpos,6,0xc9966a,5,1.2,2.2,2);decal(bpos.x,bpos.z,2.2,0x000000)}c.lastSn=sn}
+    for(const f of pads)if(f.kind==='field'&&f.lvl&&f.lane===0&&Math.abs(c.d-f.d)<3){f.lvl=0;f.group.visible=false;f.ring.material.opacity=0.8;labelKey='';bpos.set(f.x,f.y+1.5,f.z);burst(bpos,18,0x40e0d0,12,1,2,5);sfx.pop();alert('COLOSSUS CRUSHED A FIELD',4)}
     if(c.d>=A.len-7){c.st='siege';c.t=0;c.slam=3;banner('IT IS AT THE TOWER','',3);sfx.roar(1)}bobY=Math.sin(c.ph*2)*0.35}
   else if(c.st==='siege'){c.slam-=dt;const k=c.slam;pitch=k>1.2?-0.2:k>0.25?lerp(-0.34,-0.2,(k-0.25)/0.95):lerp(0.06,-0.34,k/0.25);
     if(k<=0){c.slam=4.6;damage(11,true);sfx.bigboom();buzz('left',1,250);buzz('right',1,250);bpos.set(0,G+1,-8);burst(bpos,22,0xc9966a,11,1.6,3,3)}c.ph+=dt*0.4}
@@ -488,7 +495,7 @@ const ta=new V3();
 function tracer(a,b,col,w=0.025,rate=14){const t=beams.reduce((x,y)=>x.life<y.life?x:y),len=a.distanceTo(b);t.life=1;t.rate=rate;t.m.visible=true;t.m.material.color.set(col);t.m.position.copy(a).add(b).multiplyScalar(0.5);t.m.scale.set(w,w,len);t.m.lookAt(b)}
 
 /* ---------- things you build: sentry guns and slow fields on pads ---------- */
-const SENTRY_COST=[50,70,110],FIELD_COST=[35,60],pads=[];
+const SENTRY_COST=[60,110,180],FIELD_COST=[40,80],pads=[];
 const padRing=new THREE.RingGeometry(2.1,2.8,6).rotateX(-Math.PI/2),sentryBase=merge([beam(0,1.1,0,1.3,0,0.8,0.22,0x39424c),beam(0,1.1,0,-1.3,0,0.8,0.22,0x39424c),beam(0,1.1,0,0,0,-1.5,0.22,0x39424c),cyl(0.3,1.4,0,1.5,0,0x4a5560)]),
   sentryHead=merge([box(0.9,0.7,1.2,0,0,0,0x55603a),cyl(0.11,1.7,0.22,0.05,1.3,0x8a8f96,'z'),cyl(0.11,1.7,-0.22,0.05,1.3,0x8a8f96,'z'),box(0.5,0.5,0.6,0.65,0,-0.1,0x3d4650)]);
 function addPad(kind,lane,back,side){const L=LANES[lane],p=lanePos(L,L.len-back),o=side*(L.w+3),x=kind==='sentry'?p.x+p.dz*o:p.x,z=kind==='sentry'?p.z-p.dx*o:p.z,y=sampleH(x,z);
@@ -509,14 +516,15 @@ function build(p){if(!p||state!=='play')return;const i=padInfo(p);if(!i.cost){sf
   scrap-=i.cost;p.lvl++;p.group.visible=true;p.ring.material.opacity=0.3;sfx.build();bpos.set(p.x,p.y+1.5,p.z);burst(bpos,14,0x40e0d0,7,0.9,1.4,3);flash(bpos,5,0x40e0d0);labelKey='';
   if(p.kind==='sentry'){p.head.scale.setScalar(1+0.28*(p.lvl-1));p.led.material.color.set([0x7dffb0,0xffd040,0xff5a30][p.lvl-1])}else{p.wall.material.color.set(p.lvl>1?0xb090ff:0x40e0d0);p.wall.material.opacity=p.lvl>1?0.32:0.22}
   alert((p.kind==='sentry'?'SENTRY Mk'+p.lvl:p.lvl>1?'SHOCK FIELD':'SLOW FIELD')+' ONLINE',3)}
-function turretTick(t,dt,range,interval,dmg,splash,hy,scale){t.scan-=dt;if(t.scan<=0){t.scan=0.3;let bd=range*range;t.target=null;for(const b of bugs){if(!b.alive||b.st>=2)continue;const d2=(b.x-t.x)**2+(b.z-t.z)**2;if(d2<bd){bd=d2;t.target=b}}}
+function turretTick(t,dt,range,interval,dmg,splash,hy,scale,fast){t.scan-=dt;if(t.scan<=0){t.scan=0.3;let bd=range*range;t.target=null;for(const b of bugs){if(!b.alive||b.st>=2||(b.runner&&!fast))continue;const d2=(b.x-t.x)**2+(b.z-t.z)**2;if(d2<bd){bd=d2;t.target=b}}}
   const b=t.target;if(!b||!b.alive||b.st>=2){t.target=null;return}t.head.rotation.y=Math.atan2(b.x-t.x,b.z-t.z);t.cd-=dt;if(t.cd>0)return;t.cd=interval*rnd(0.85,1.15);
   ta.set(t.x,t.y+hy,t.z);bpos.set(b.x,b.y+0.5*b.sc,b.z);ta.addScaledVector(rv.subVectors(bpos,ta).normalize(),1.6*scale);tracer(ta,bpos,0xffc060,0.12,9);sfx.turret();
-  if(Math.random()<0.8){b.hp-=dmg;if(splash)explode(bpos.clone(),splash,1.2,-2,false,true);if(b.hp<=0)killBug(b)}}
+  if(Math.random()<0.7){b.hp-=dmg;if(splash){autoK=true;explode(bpos.clone(),splash,1.0,-2,false,true);autoK=false}if(b.hp<=0)killBug(b,false,true)}}
 function updatePads(dt,T){for(const p of pads){p.ring.rotation.y=T*0.4;if(!p.lvl)continue;
-    if(p.kind==='sentry')turretTick(p,dt,[0,56,64,72][p.lvl],[0,0.95,0.55,0.42][p.lvl],[0,1,1.2,1.5][p.lvl],p.lvl>2?3.5:0,2.6,1+0.28*(p.lvl-1));
+    if(p.kind==='sentry'){if(p.jam&&!p.jam.alive)p.jam=null;p.led.material.color.set(p.jam?((T*5|0)&1?0xff2010:0x300000):[0x7dffb0,0xffd040,0xff5a30][p.lvl-1]);
+      if(!p.jam)turretTick(p,dt,[0,52,58,64][p.lvl],[0,1.5,1.0,0.7][p.lvl],[0,1,1.3,1.6][p.lvl],p.lvl>2?2.5:0,2.6,1+0.28*(p.lvl-1))}
     else p.wall.material.opacity=(p.lvl>1?0.3:0.2)+Math.sin(T*6+p.d)*0.06}
-  for(const g of gateGuns)turretTick(g,dt,34,1.15,1,0,0,0.8)}
+  for(const g of gateGuns)turretTick(g,dt,34,1.15,1,0,0,0.8,true)}
 // floating label over the pad you are pointing at
 const lc=document.createElement('canvas');lc.width=512;lc.height=128;const ltex=new THREE.CanvasTexture(lc);ltex.colorSpace=THREE.SRGBColorSpace;
 const labelS=new THREE.Sprite(new THREE.SpriteMaterial({map:ltex,transparent:true,depthTest:false,fog:false}));labelS.renderOrder=18;labelS.visible=false;scene.add(labelS);
@@ -609,21 +617,21 @@ function pollDesktop(dt){const zoom=deskSniper&&mouseR,fv=zoom?9:70;gun.visible=
 function damage(a,sharp){if(state!=='play')return;integrity-=a;if(sharp){hurt=1;buzz('left',1,160);buzz('right',1,160)}
   if(integrity<=0){integrity=0;state='over';overT=0;if(wave>best){best=wave;try{localStorage.setItem('chitinwatch.best',best)}catch(e){}}
     banner('TOWER LOST','Wave '+wave+' · '+kills+' kills · trigger or click to redeploy',9999);sfx.bigboom();sfx.roar(0.7)}}
-function nextWave(){wave++;const n=wave;spawnLeft=Math.min(45+n*40,420);spawnRate=spawnLeft/(30+n*4);brutesLeft=n>=3?Math.floor(n*1.4):0;flyLeft=n>=2?Math.min(2+(n-2)*2,14):0;flyT=8;waveLanes=n===1?[0]:n===2?[0,0,1]:[0,0,1,2];lullOn=false;spawnAcc=0;
+function nextWave(){wave++;const n=wave;spawnLeft=Math.min(45+n*40,420);spawnRate=spawnLeft/(30+n*4);brutesLeft=n>=3?n*2:0;flyLeft=n>=2?3+(n-2)*3:0;flyT=8;waveLanes=n===1?[0]:n===2?[0,0,1]:[0,0,1,2];lullOn=false;spawnAcc=0;
   NTt=n===1?0:n===2?0.45:n===3?0.8:1;if(n===1)hintT=14;
-  banner('WAVE '+n,n===1?'Grab the cannon handles':n===2?'The left canyon is open, and something is in the air':n===3?'All three canyons. Night is falling':'',4.5);sfx.horn();
+  banner('WAVE '+n,n===1?'Grab the cannon handles':n===2?'Orange runners go straight for your tower. Watch the sky':n===3?'All three canyons. Night is falling':'',4.5);sfx.horn();
   if(n===1)for(let k=0;k<26;k++){spawnBug(0,rnd(40,190));spawnLeft--}
   if(n>=3&&(n&1)&&!COL.on)spawnColossus()}
 function updateWaves(dt){if(hintT>0){hintT-=dt;if(hintT<=0)alert('BUILD: AIM FREE HAND AT A PAD',7)}
   if(lullOn){lull-=dt;if(lull<=0)nextWave();return}
-  if(flyLeft>0){flyT-=dt;if(flyT<=0){flyT=rnd(4,8);if(spawnFlyer())flyLeft--}}
-  if(spawnLeft>0){spawnAcc+=spawnRate*dt;while(spawnAcc>=1&&spawnLeft>0){spawnAcc--;const brute=brutesLeft>0&&Math.random()<0.06;const b=spawnBug(waveLanes[(Math.random()*waveLanes.length)|0],rnd(0,0.9),brute);if(!b)break;spawnLeft--;if(brute)brutesLeft--;
+  if(flyLeft>0){flyT-=dt;if(flyT<=0){flyT=rnd(2.5,6)-Math.min(2,wave*0.2);if(spawnFlyer())flyLeft--}}
+  if(spawnLeft>0){spawnAcc+=spawnRate*dt;while(spawnAcc>=1&&spawnLeft>0){spawnAcc--;const brute=brutesLeft>0&&Math.random()<0.06,runner=!brute&&wave>=2&&Math.random()<Math.min(0.14,0.04+wave*0.01);const b=spawnBug(waveLanes[(Math.random()*waveLanes.length)|0],rnd(0,0.9),brute,runner);if(!b)break;spawnLeft--;if(brute)brutesLeft--;
       if(Math.random()<0.3){bpos.set(b.x,G+0.3,b.z);burst(bpos,2,0xc9966a,3,1,1.6,1)}}}
   else if(alive<=5&&flyLeft<=0&&!(COL.on&&COL.st!=='dying'&&COL.st!=='off')){lullOn=true;lull=12;integrity=Math.min(100,integrity+10);scrap+=25;
     banner('WAVE '+wave+' HELD',wave===1?'+25 scrap. Build: aim a free hand at a glowing pad, press B or Y':'Gate repaired +10 · +25 scrap',wave===1?8:4);tone(520,780,0.25,0.2)}}
 function reset(){for(const b of bugs)if(b.alive)killBug(b,true);for(const f of flyers)f.alive=false;alive=0;climbers=0;COL.on=false;COL.st='off';COL.group.visible=false;strike.on=false;strikeBeam.visible=false;for(const s of shells){s.on=false;s.m.visible=false}
-  for(const p of pads){p.lvl=0;p.group.visible=false;p.ring.material.opacity=0.8;p.target=null}labelKey='';
-  integrity=100;wave=0;kills=0;scrap=60;heat=0;hot=false;strikeCd=0;lullOn=true;lull=3;state='play';bannerT=0;bannerS.visible=false;hudMsg='';alertT=0;NTt=0;hintT=-1;toldFly=false;boltT=20}
+  for(const p of pads){p.lvl=0;p.jam=null;p.group.visible=false;p.ring.material.opacity=0.8;p.target=null}labelKey='';
+  integrity=100;wave=0;kills=0;scrap=60;heat=0;hot=false;strikeCd=0;lullOn=true;lull=3;state='play';bannerT=0;bannerS.visible=false;hudMsg='';alertT=0;NTt=0;hintT=-1;toldFly=false;toldJam=false;boltT=20}
 
 /* ---------- console ---------- */
 let conT=0;
