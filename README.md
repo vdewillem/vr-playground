@@ -8,3 +8,4 @@ Small WebXR experiments, served with GitHub Pages: https://vdewillem.github.io/v
 - `knock-on/` — KNOCK-ON, a VR chain-reaction puzzle game inspired by The Incredible Machine (single HTML file, three.js + cannon-es from CDN)
 
 Add a new experiment as its own folder with an `index.html` and link it from the root `index.html`.
+- `sfeer/` — SFEER, an atmosphere sampler with nine portal worlds (raymarching, splats, point clouds; single HTML file, three.js from CDN)
