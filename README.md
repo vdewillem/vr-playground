@@ -4,7 +4,7 @@ Small WebXR experiments, served with GitHub Pages: https://vdewillem.github.io/v
 
 - `live-wire/` — LIVE WIRE, a VR buzz wire game (single HTML file, three.js from CDN)
 - `driftwood/` — DRIFTWOOD, a VR raft survival game (single HTML file, three.js from CDN)
-- `chitin-watch/` — CHITIN WATCH, a VR tower defence shooter (single HTML file, three.js from CDN)
+- `chitin-watch/` — CHITIN WATCH, a VR tower defence shooter (single HTML file, three.js from CDN; co-op test: the tower player hosts, a desktop partner joins with a 4-character code via PeerJS and holds a post on the colony wall. Add `&net=local` to test with two tabs in one browser)
 - `knock-on/` — KNOCK-ON, a VR chain-reaction puzzle game inspired by The Incredible Machine (single HTML file, three.js + cannon-es from CDN)
 
 Add a new experiment as its own folder with an `index.html` and link it from the root `index.html`.
