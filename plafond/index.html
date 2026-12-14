@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plafondsferen</title>
+<meta name="claude:search" content="Plafondsferen is een donkere, rustige sfeerpagina voor een beamer die op het slaapkamerplafond schijnt. Je kiest uit zeven traag bewegende taferelen zoals diepzee met kwallen en een walvis, een luchtschip dat overvliegt, vonken, sneeuw, bladerdak met vuurvliegjes, noorderlicht en regen op een dakraam, met helderheid, slaaptimer en zacht geluid. Een ambient screensaver of slaapprojectie, bedienbaar met pijltjestoetsen of een tv-afstandsbediening.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Eén donkere wereld: zwart doek, gedimd amber voor de bediening. Canvas vult alles, menu zweeft onderaan. */
+  --bg:#000; --ink:#d6b88c; --dim:#8b775c; --panel:rgba(12,9,6,.78); --line:#3b2f21; --accent:#e39a4a;
+  --display:"Instrument Serif",Georgia,serif; --body:"Figtree",system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);overflow:hidden}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:#000}
+body.idle{cursor:none}
+</style>
+<canvas id="c" aria-label="Bewegend sfeerbeeld"></canvas>
+
+<style>
+#ui{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:20px;pointer-events:none;transition:opacity .8s}
+body.idle #ui{opacity:0}
+#head{max-width:60ch}
+#head small{letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-size:12px}
+#name{font-family:var(--display);font-size:clamp(34px,6vw,64px);line-height:1;margin:6px 0 8px;font-weight:400}
+#hint{margin:0;color:var(--dim);font-size:15px;line-height:1.4}
+#panel{pointer-events:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:12px}
+body.idle #panel{pointer-events:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:600 15px var(--body);color:var(--ink);background:#15100a;border:1px solid var(--line);border-radius:999px;padding:10px 16px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#1a0f04}
+.lab{color:var(--dim);font-size:13px;margin-right:2px}
+#keys{color:var(--dim);font-size:13px;margin:0}
+#bval{min-width:3.2em;text-align:center;font-variant-numeric:tabular-nums}
+</style>
+<div id="ui">
+  <div id="head">
+    <small>Plafondsferen</small>
+    <h1 id="name">Diepzee</h1>
+    <p id="hint">Je ligt op de bodem en kijkt omhoog. Kwallen, plankton en af en toe iets heel groots.</p>
+  </div>
+  <div id="panel">
+    <div class="row" id="scenes"></div>
+    <div class="row">
+      <span class="lab">Helderheid</span>
+      <button id="bdown" aria-label="Donkerder">−</button>
+      <span id="bval">70%</span>
+      <button id="bup" aria-label="Helderder">+</button>
+      <button id="timer">Slaaptimer: uit</button>
+      <button id="snd" aria-pressed="false">Geluid: uit</button>
+      <button id="rot" aria-pressed="false">Wisselen: uit</button>
+      <button id="fs">Volledig scherm</button>
+    </div>
+    <p id="keys">← → andere sfeer · ↑ ↓ helderheid · OK of Enter toont dit menu · het menu verdwijnt vanzelf</p>
+  </div>
+</div>
+
+<script>
+(function(){
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const R=Math.random,TAU=Math.PI*2,sin=Math.sin,cos=Math.cos;
+const rnd=(a,b)=>a+R()*(b-a);
+let W=640,H=360,cx=320,cy=180,R0=367,vig=null;
+
+/* ---------- gedeelde tekenhulpjes ---------- */
+const sprites={};
+function glow(c){const k=c.join(',');if(sprites[k])return sprites[k];
+  const s=document.createElement('canvas');s.width=s.height=64;const x=s.getContext('2d');
+  const gd=x.createRadialGradient(32,32,0,32,32,32);
+  gd.addColorStop(0,'rgba('+k+',1)');gd.addColorStop(.35,'rgba('+k+',.45)');gd.addColorStop(1,'rgba('+k+',0)');
+  x.fillStyle=gd;x.fillRect(0,0,64,64);return sprites[k]=s}
+function dot(c,x,y,s,a){if(a<=0)return;g.globalAlpha=a>1?1:a;g.drawImage(glow(c),x-s,y-s,s*2,s*2)}
+function bg(inner,outer){const gd=g.createRadialGradient(cx,cy,0,cx,cy,R0);gd.addColorStop(0,inner);gd.addColorStop(1,outer);
+  g.globalAlpha=1;g.globalCompositeOperation='source-over';g.fillStyle=gd;g.fillRect(0,0,W,H)}
+function mkStars(n){return Array.from({length:n},()=>({x:R()*W,y:R()*H,s:rnd(1.2,3),p:R()*TAU,f:rnd(.3,1.2)}))}
+function stars(a,t,c,m){for(const s of a)dot(c,s.x,s.y,s.s,m*(.55+.45*sin(t*s.f+s.p)))}
+function mkVig(){vig=document.createElement('canvas');vig.width=W;vig.height=H;const x=vig.getContext('2d');
+  x.translate(cx,cy);x.scale(1,H/W);const gd=x.createRadialGradient(0,0,W*.3,0,0,W*.5);
+  gd.addColorStop(0,'rgba(0,0,0,0)');gd.addColorStop(.7,'rgba(0,0,0,.78)');gd.addColorStop(1,'#000');
+  x.fillStyle=gd;x.fillRect(-W,-W*2,W*2,W*4)}
+function pass(o,t,dur,gapA,gapB){ /* iets groots dat traag overtrekt; geeft positie of null */
+  if(o.t0===undefined)o.t0=o.first||10;
+  if(o.th===undefined){o.th=R()*TAU;o.off=rnd(-.14,.14)*H}
+  const u=(t-o.t0)/dur;if(u<0)return null;
+  if(u>1){o.t0=t+rnd(gapA,gapB);o.th=undefined;return null}
+  const d=(u-.5)*W*2.1;
+  return {x:cx+cos(o.th)*d-sin(o.th)*o.off,y:cy+sin(o.th)*d+cos(o.th)*o.off,th:o.th}}
+
+/* ---------- de sferen ---------- */
+const JC=[[150,95,205],[210,105,150],[225,150,80],[80,190,180]];
+const scenes=[
+{id:'diepzee',name:'Diepzee',hz:160,hint:'Je ligt op de bodem en kijkt omhoog. Kwallen, plankton en af en toe iets heel groots.',
+ init(){this.pl=Array.from({length:70},()=>({x:R()*W,y:R()*H,vx:rnd(-2,2),vy:rnd(-2.5,1),p:R()*TAU,s:rnd(1.5,3.5)}));
+  this.jf=Array.from({length:6},(_,i)=>({x:R()*W,y:R()*H,a:R()*TAU,s:rnd(9,21),p:R()*TAU,c:JC[i%4],w:rnd(.45,.75)}));
+  this.wh={first:14}},
+ draw(t,dt){bg('#0a3340','#010a10');g.globalCompositeOperation='lighter';
+  for(let i=0;i<5;i++)dot([40,130,140],cx+sin(t*.07+i*2)*W*.2,cy+cos(t*.05+i*1.7)*H*.22,110+30*sin(t*.11+i),.1);
+  for(const p of this.pl){p.x=(p.x+p.vx*dt+W)%W;p.y=(p.y+p.vy*dt+H)%H;dot([120,230,200],p.x,p.y,p.s,.22+.22*sin(t*.8+p.p))}
+  g.globalCompositeOperation='source-over';
+  /* school ronde visjes */
+  const fx=cx+sin(t*.05)*W*.25,fy=cy+sin(t*.083+1)*H*.22,fa=Math.atan2(cos(t*.083+1)*.083*H*.22,cos(t*.05)*.05*W*.25);
+  g.fillStyle='rgb(200,125,60)';
+  for(let i=0;i<12;i++){const ox=cos(i*2.4+t*.15)*(14+i*2.2),oy=sin(i*2.4+t*.15)*(10+i*1.6);
+   g.save();g.translate(fx+ox,fy+oy);g.rotate(fa+sin(t*.6+i)*.25);g.globalAlpha=.42;
+   g.beginPath();g.ellipse(0,0,4.5,3.2,0,0,TAU);g.fill();g.beginPath();g.moveTo(-4,0);g.lineTo(-8,-2.6);g.lineTo(-8,2.6);g.fill();g.restore()}
+  /* de walvis: een donkere schaduw die het licht afdekt */
+  const w=pass(this.wh,t,60,45,95);
+  if(w){const L=W*.72,B=L*.12,sw=sin(t*.45)*.14;g.save();g.translate(w.x,w.y);g.rotate(w.th);g.globalAlpha=.92;g.fillStyle='#00070b';
+   g.beginPath();g.moveTo(L*.5,0);g.bezierCurveTo(L*.45,-B,-L*.1,-B*1.15,-L*.38,-B*.15);g.lineTo(-L*.38,B*.15);g.bezierCurveTo(-L*.1,B*1.15,L*.45,B,L*.5,0);g.fill();
+   for(const s of [-1,1]){const fl=sin(t*.3)*.15;g.beginPath();g.moveTo(L*.2,s*B*.8);g.quadraticCurveTo(L*.1,s*B*(2.5+fl),-L*.03,s*B*(2.5+fl));g.lineTo(L*.07,s*B*.9);g.fill()}
+   g.translate(-L*.38,0);g.rotate(sw);g.beginPath();g.moveTo(0,-B*.15);g.quadraticCurveTo(-L*.06,-B*.1,-L*.1,-B*1.1);g.quadraticCurveTo(-L*.08,-B*.2,-L*.085,0);
+   g.quadraticCurveTo(-L*.08,B*.2,-L*.1,B*1.1);g.quadraticCurveTo(-L*.06,B*.1,0,B*.15);g.fill();g.restore()}
+  /* kwallen */
+  for(const j of this.jf){const pu=sin(t*j.w*2+j.p),v=(3+2.5*pu)*dt;j.a+=sin(t*.1+j.p)*.03*dt;
+   j.x+=cos(j.a)*v;j.y+=sin(j.a)*v;if(j.x<-50)j.x=W+50;if(j.x>W+50)j.x=-50;if(j.y<-50)j.y=H+50;if(j.y>H+50)j.y=-50;
+   g.globalCompositeOperation='lighter';dot(j.c,j.x,j.y,j.s*2.6,.2);g.globalCompositeOperation='source-over';
+   const bw=j.s*(1-.12*pu),bh=j.s*(.75+.12*pu),col='rgb('+j.c+')';
+   g.save();g.translate(j.x,j.y);g.rotate(j.a+Math.PI/2);g.globalAlpha=.4;g.fillStyle=col;
+   g.beginPath();g.ellipse(0,0,bw,bh,0,Math.PI,0);g.quadraticCurveTo(0,bh*.35,-bw,0);g.fill();
+   g.globalAlpha=.25;g.strokeStyle=col;g.lineWidth=1;
+   for(let k=-2;k<=2;k++){const x0=k*bw*.35;g.beginPath();g.moveTo(x0,bh*.1);
+    g.quadraticCurveTo(x0+sin(t*1.2+k+j.p)*j.s*.4,j.s*1.2,x0+sin(t*.9+k*2+j.p)*j.s*.5,j.s*(2+.3*pu));g.stroke()}
+   g.restore()}}},
+
+{id:'luchtschip',name:'Luchtschip',hz:240,hint:'Een open plek in het bos bij nacht. Hoog boven de kruinen trekt traag een luchtschip voorbij.',
+ init(){this.st=mkStars(110);this.cl=Array.from({length:5},()=>({x:R()*W,y:R()*H,s:rnd(90,150),v:rnd(1.5,4)}));
+  this.cr=Array.from({length:30},(_,i)=>({a:i/30*TAU+rnd(-.08,.08),d:rnd(.66,.98),r:rnd(26,58),p:R()*TAU,c:R()<.5?'#05130c':'#030b07'}));
+  this.sh={first:5}},
+ draw(t,dt){bg('#0b1524','#02040a');g.globalCompositeOperation='lighter';stars(this.st,t,[230,215,190],.55);
+  for(const c of this.cl){c.x+=c.v*dt;if(c.x>W+c.s)c.x=-c.s;dot([45,65,105],c.x,c.y,c.s,.13)}
+  g.globalCompositeOperation='source-over';
+  const s=pass(this.sh,t,75,25,60);
+  if(s){const L=W*.5,B=L*.13;g.save();g.translate(s.x,s.y);g.rotate(s.th);g.globalAlpha=1;
+   g.fillStyle='#171412';for(const k of [-1,1]){g.beginPath();g.moveTo(-L*.34,k*B*.5);g.lineTo(-L*.53,k*B*1.5);g.lineTo(-L*.5,k*B*.2);g.fill();
+    g.fillRect(-L*.17,k*B*1.02-3,L*.06,6)}
+   g.fillStyle='#1e1b18';g.beginPath();g.ellipse(0,0,L/2,B,0,0,TAU);g.fill();
+   g.strokeStyle='rgba(0,0,0,.3)';g.lineWidth=1;g.beginPath();g.ellipse(0,0,L/2,B*.5,0,0,TAU);g.moveTo(-L/2,0);g.lineTo(L/2,0);g.stroke();
+   g.fillStyle='#0d0b0a';g.fillRect(L*.02,-B*.2,L*.18,B*.4);
+   g.globalCompositeOperation='lighter';dot([255,150,60],L*.11,0,B*1.3,.22);
+   for(let i=0;i<5;i++)dot([255,175,80],L*(.04+i*.035),0,4.5,.8);
+   dot([255,50,40],0,-B,5,.5+.5*sin(t*1.6));dot([60,230,110],0,B,5,.5+.5*sin(t*1.6+2));dot([255,200,130],-L*.5,0,4,.5);
+   g.restore();g.globalCompositeOperation='source-over'}
+  g.globalAlpha=1;for(const c of this.cr){g.fillStyle=c.c;g.beginPath();
+   g.arc(cx+cos(c.a)*c.d*W*.5+sin(t*.3+c.p)*3,cy+sin(c.a)*c.d*H*.5+cos(t*.24+c.p)*2,c.r,0,TAU);g.fill()}}},
+
+{id:'vonken',name:'Vonken',hz:600,hint:'Naast een kampvuur. De vonken stijgen op, draaien en doven uit tegen de sterren.',
+ init(){this.st=mkStars(45);this.sp=Array.from({length:95},()=>({a:R()*TAU,r:rnd(.05,1.1),v:rnd(.08,.2),w:rnd(-.25,.25),p:R()*TAU}))},
+ draw(t,dt){g.globalAlpha=1;g.globalCompositeOperation='source-over';g.fillStyle='#030308';g.fillRect(0,0,W,H);g.globalCompositeOperation='lighter';
+  stars(this.st,t,[220,210,200],.4);
+  for(let i=0;i<7;i++){const a=i/7*TAU+.3;dot([255,110,35],cx+cos(a)*W*.36,cy+sin(a)*H*.36,150,.09+.035*sin(t*2.3+i*1.9)+.02*sin(t*5.1+i))}
+  for(let i=0;i<3;i++)dot([60,50,48],cx+sin(t*.04+i*2.1)*W*.2,cy+cos(t*.05+i*1.3)*H*.2,120,.12);
+  for(const s of this.sp){s.r-=s.v*dt*(s.r+.15);s.a+=s.w*dt;if(s.r<.04){s.r=rnd(.75,1.1);s.a=R()*TAU}
+   const x=cx+cos(s.a)*s.r*W*.5+sin(t*.9+s.p)*4,y=cy+sin(s.a)*s.r*H*.5;
+   dot(s.r>.45?[255,170,60]:[255,95,35],x,y,1.2+s.r*4,Math.min(1,s.r*1.7)*(.6+.4*sin(t*6+s.p)))}}},
+
+{id:'sneeuw',name:'Sneeuw',hz:300,hint:'Dikke vlokken dwarrelen recht op je af uit een donkere lucht, met ergens een lantaarn.',
+ init(){this.fl=Array.from({length:150},()=>({a:R()*TAU,r:rnd(0,1.2),v:rnd(.1,.26),p:R()*TAU}))},
+ draw(t,dt){bg('#151b26','#05070b');g.globalCompositeOperation='lighter';
+  dot([255,160,70],W*.7,H*.68,150,.1+.01*sin(t*1.3));
+  for(const f of this.fl){f.r+=f.v*dt*(.08+f.r);if(f.r>1.25){f.r=rnd(0,.06);f.a=R()*TAU}
+   const d=f.r*R0,x=cx+cos(f.a)*d+sin(t*.6+f.p)*5*f.r,y=cy+sin(f.a)*d+cos(t*.5+f.p)*4*f.r;
+   dot([215,200,180],x,y,.8+f.r*5,Math.min(.6,f.r*1.3))}}},
+
+{id:'bladerdak',name:'Bladerdak',hz:800,hint:'Op je rug in een dicht bos. Stammen lopen naar de maan toe, vuurvliegjes knipperen ertussen.',
+ init(){this.st=mkStars(30);this.tr=Array.from({length:9},(_,i)=>{const a=i/9*TAU+rnd(-.2,.2),tip=rnd(.3,.5);
+   return {a,tip,w:rnd(16,30),bl:Array.from({length:6},()=>({dx:rnd(-40,40),dy:rnd(-34,34),r:rnd(22,44),p:R()*TAU}))}});
+  this.ff=Array.from({length:26},()=>({x:R()*W,y:R()*H,d:R()*TAU,p:R()*TAU,f:rnd(.5,1.1)}));this.lf={r:2}},
+ draw(t,dt){bg('#0d2127','#010405');g.globalCompositeOperation='lighter';stars(this.st,t,[210,220,210],.4);
+  dot([150,190,180],cx+W*.05,cy-H*.04,160,.14);dot([170,205,195],cx+W*.05,cy-H*.04,60,.4);
+  g.globalCompositeOperation='source-over';g.globalAlpha=1;
+  for(const r of this.tr){const dx=cos(r.a),dy=sin(r.a),ex=cx+dx*R0*1.05,ey=cy+dy*R0*1.05,tx=cx+dx*R0*r.tip,ty=cy+dy*R0*r.tip;
+   g.fillStyle='#020705';g.beginPath();g.moveTo(ex-dy*r.w,ey+dx*r.w);g.lineTo(tx,ty);g.lineTo(ex+dy*r.w,ey-dx*r.w);g.fill();
+   g.fillStyle='#04110b';for(const b of r.bl){g.beginPath();g.arc(tx+dx*30+b.dx+sin(t*.35+b.p)*3,ty+dy*30+b.dy+cos(t*.3+b.p)*2.5,b.r,0,TAU);g.fill()}}
+  const l=this.lf;l.r+=dt*(.5+l.r*.25);if(l.r>16){l.r=1.5;l.x=cx+rnd(-.2,.2)*W;l.y=cy+rnd(-.2,.2)*H;l.vx=rnd(-9,9);l.vy=rnd(-7,7)}
+  if(l.x!==undefined){l.x+=l.vx*dt;l.y+=l.vy*dt;g.save();g.translate(l.x,l.y);g.rotate(t*.7);g.globalAlpha=.75;g.fillStyle='#2b2410';
+   g.beginPath();g.ellipse(0,0,l.r,l.r*.45*Math.abs(cos(t*.9))+.5,0,0,TAU);g.fill();g.restore()}
+  g.globalCompositeOperation='lighter';
+  for(const f of this.ff){f.d+=rnd(-1,1)*dt*2.2;f.x=(f.x+cos(f.d)*7*dt+W)%W;f.y=(f.y+sin(f.d)*7*dt+H)%H;
+   const b=Math.max(0,sin(t*f.f+f.p));dot([200,230,90],f.x,f.y,5,b*b*b*.9)}}},
+
+{id:'noorderlicht',name:'Noorderlicht',hz:200,hint:'Groene en paarse sluiers golven traag boven je door een heldere poolnacht.',
+ init(){this.st=mkStars(120)},
+ draw(t){bg('#060d18','#010205');g.globalCompositeOperation='lighter';stars(this.st,t,[220,225,235],.5);
+  const C=[[60,220,140],[70,200,190],[150,90,210]];
+  for(let r=0;r<3;r++){const sp=glow(C[r]);for(let i=0;i<46;i++){const u=i/45,x=u*W*1.1-W*.05,
+    y=H*(.3+.2*r)+sin(u*5+t*.12+r*2)*H*.12+sin(u*11-t*.07+r)*H*.04,h=52+30*sin(u*8+t*.2+r*3);
+    g.globalAlpha=Math.max(0,.055+.045*sin(u*14+t*.3+r));g.drawImage(sp,x-15,y-h,30,h*2)}}}},
+
+{id:'dakraam',name:'Dakraam',hz:3000,hint:'Regen tikt op het glas boven je bed. Druppels blijven hangen, sommige lopen weg.',
+ init(){this.cl=Array.from({length:5},()=>({x:R()*W,y:R()*H,s:rnd(100,160),v:rnd(3,7)}));this.dr=[];this.rp=[];this.acc=0;
+  this.rn=Array.from({length:4},()=>({x:R()*W,y:R()*H,v:rnd(14,30),p:R()*TAU}))},
+ draw(t,dt){bg('#10151e','#030407');g.globalCompositeOperation='lighter';
+  for(const c of this.cl){c.x+=c.v*dt;if(c.x>W+c.s)c.x=-c.s;dot([65,75,98],c.x,c.y,c.s,.12)}
+  dot([255,150,70],W*.32,H*.7,130,.08);g.globalCompositeOperation='source-over';
+  this.acc+=dt*6;while(this.acc>1){this.acc--;const d={x:R()*W,y:R()*H,r:rnd(1.5,4.5)};this.dr.push(d);this.rp.push({x:d.x,y:d.y,a:0});if(this.dr.length>140)this.dr.shift()}
+  g.lineWidth=1;g.strokeStyle='rgb(125,145,165)';g.fillStyle='rgb(125,145,165)';
+  for(const d of this.dr){g.globalAlpha=.1;g.beginPath();g.arc(d.x,d.y,d.r,0,TAU);g.fill();g.globalAlpha=.38;g.beginPath();g.arc(d.x,d.y,d.r,2,4.6);g.stroke()}
+  this.rp=this.rp.filter(r=>(r.a+=dt)<.6);for(const r of this.rp){g.globalAlpha=(1-r.a/.6)*.3;g.beginPath();g.arc(r.x,r.y,2+r.a*26,0,TAU);g.stroke()}
+  for(const r of this.rn){r.y+=r.v*dt*(.6+.4*sin(t*.7+r.p));r.x+=sin(t*1.1+r.p)*4*dt;if(r.y>H+30){r.y=rnd(-30,H*.3);r.x=R()*W}
+   const gd=g.createLinearGradient(0,r.y-46,0,r.y);gd.addColorStop(0,'rgba(125,145,165,0)');gd.addColorStop(1,'rgba(125,145,165,.35)');
+   g.globalAlpha=1;g.strokeStyle=gd;g.lineWidth=2;g.beginPath();g.moveTo(r.x,r.y-46);g.lineTo(r.x,r.y);g.stroke();
+   g.strokeStyle='rgb(125,145,165)';g.lineWidth=1;g.globalAlpha=.5;g.fillStyle='rgb(125,145,165)';g.beginPath();g.arc(r.x,r.y,3,0,TAU);g.fill()}}}
+];
+
+/* ---------- toestand ---------- */
+let cur=0,pending=null,fade=0,bright=.7,asleep=false;
+let sleepMin=0,sleepT=0,rotate=false,rotT=0;
+const SLEEP=[0,15,30,60],store={get(k){try{return localStorage.getItem('plafond.'+k)}catch(e){return null}},set(k,v){try{localStorage.setItem('plafond.'+k,v)}catch(e){}}};
+const $=id=>document.getElementById(id);
+
+function fit(){const a=(innerHeight/innerWidth)||.5625;W=640;H=Math.max(220,Math.min(900,Math.round(640*a)));
+  cv.width=W;cv.height=H;cx=W/2;cy=H/2;R0=Math.hypot(cx,cy);mkVig();start(scenes[cur])}
+function start(s){s.t=0;s.init()}
+function label(){const s=scenes[pending===null?cur:pending];$('name').textContent=s.name;$('hint').textContent=s.hint;
+  document.querySelectorAll('#scenes button').forEach((b,i)=>b.setAttribute('aria-pressed',String(scenes[i]===s)));
+  $('bval').textContent=Math.round(bright*100)+'%';
+  $('timer').textContent='Slaaptimer: '+(sleepMin?sleepMin+' min':'uit');
+  $('snd').textContent='Geluid: '+(aon?'aan':'uit');$('snd').setAttribute('aria-pressed',String(aon));
+  $('rot').textContent='Wisselen: '+(rotate?'om de 8 min':'uit');$('rot').setAttribute('aria-pressed',String(rotate))}
+function go(i,quiet){i=(i+scenes.length)%scenes.length;if(i===cur&&pending===null)return;pending=i;rotT=0;label();store.set('scene',scenes[i].id);
+  if(!quiet){try{if(location.hash!=='#'+scenes[i].id)location.hash=scenes[i].id}catch(e){}}}
+function setBright(v){bright=Math.max(.2,Math.min(1,Math.round(v*10)/10));store.set('bright',bright);label()}
+
+/* ---------- geluid: zacht bruin geruis, per sfeer anders gefilterd ---------- */
+let ac=null,ng=null,lp=null,aon=false;
+function sound(on){aon=on;if(on){try{if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();
+    const n=ac.sampleRate*4,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);let l=0;
+    for(let i=0;i<n;i++){l=(l+.02*(R()*2-1))/1.02;d[i]=l*3.5}
+    for(let k=0;k<3000;k++){const i=n-3000+k;d[i]=d[i]*(1-k/3000)+d[0]*(k/3000)}
+    const src=ac.createBufferSource();src.buffer=b;src.loop=true;lp=ac.createBiquadFilter();lp.type='lowpass';ng=ac.createGain();ng.gain.value=0;
+    src.connect(lp);lp.connect(ng);ng.connect(ac.destination);src.start()}
+   ac.resume()}catch(e){aon=false}}
+  label()}
+
+/* ---------- lus ---------- */
+let last=0,T=0,shown=-1;
+function frame(now){requestAnimationFrame(frame);if(now-last<31)return;const dt=Math.min(.1,(now-last)/1000);last=now;T+=dt;
+  let sf=1;
+  if(sleepMin){sleepT+=dt;const d=sleepMin*60,hold=d*.3;sf=sleepT<hold?1:Math.max(0,1-(sleepT-hold)/(d-hold));if(sf<=0){asleep=true;sleepMin=0;label();idle(true)}}
+  if(rotate&&pending===null){rotT+=dt;if(rotT>480)go(cur+1,true)}
+  if(pending!==null){fade-=dt/.9;if(fade<=0){fade=0;cur=pending;pending=null;start(scenes[cur])}}else fade=Math.min(1,fade+dt/1.6);
+  const op=asleep?0:bright*fade*sf;
+  if(Math.abs(op-shown)>.004){shown=op;cv.style.opacity=op.toFixed(3)}
+  if(ac&&ng){const n=ac.currentTime;ng.gain.setTargetAtTime(aon&&!asleep?.5*fade*sf*(.7+.3*sin(T*.25)):0,n,.4);lp.frequency.setTargetAtTime(scenes[cur].hz,n,.8)}
+  if(asleep)return;
+  const s=scenes[cur];s.t+=dt;s.draw(s.t,dt);
+  g.globalAlpha=1;g.globalCompositeOperation='source-over';g.drawImage(vig,0,0)}
+
+/* ---------- menu en bediening ---------- */
+let idleTimer=0;
+function idle(now){clearTimeout(idleTimer);if(now){document.body.classList.add('idle');return}
+  document.body.classList.remove('idle');idleTimer=setTimeout(()=>document.body.classList.add('idle'),8000)}
+function wake(){if(asleep){asleep=false;sleepT=0;fade=0}idle(false);
+  try{if(navigator.wakeLock&&!wake.l){wake.l=1;navigator.wakeLock.request('screen').catch(()=>{wake.l=0})}}catch(e){}}
+
+scenes.forEach((s,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' '+s.name;b.id='sc-'+s.id;b.onclick=()=>go(i);$('scenes').appendChild(b)});
+$('bdown').onclick=()=>setBright(bright-.1);$('bup').onclick=()=>setBright(bright+.1);
+$('timer').onclick=()=>{sleepMin=SLEEP[(SLEEP.indexOf(sleepMin)+1)%SLEEP.length];sleepT=0;label()};
+$('snd').onclick=()=>sound(!aon);
+$('rot').onclick=()=>{rotate=!rotate;rotT=0;label()};
+$('fs').onclick=()=>{try{const d=document;(d.fullscreenElement?d.exitFullscreen():d.documentElement.requestFullscreen()).catch(()=>{})}catch(e){}};
+addEventListener('pointermove',wake);addEventListener('pointerdown',wake);
+addEventListener('keydown',e=>{const was=document.body.classList.contains('idle')||asleep;wake();const k=e.key;
+  if(k==='ArrowRight'){go((pending===null?cur:pending)+1);e.preventDefault()}
+  else if(k==='ArrowLeft'){go((pending===null?cur:pending)-1);e.preventDefault()}
+  else if(k==='ArrowUp'){setBright(bright+.1);e.preventDefault()}
+  else if(k==='ArrowDown'){setBright(bright-.1);e.preventDefault()}
+  else if(k==='Enter'||k===' '){if(e.target&&e.target.tagName==='BUTTON')return;if(!was)idle(true);e.preventDefault()}
+  else if(k>='1'&&k<='9'&&+k<=scenes.length)go(+k-1)
+  else if(k==='s')sound(!aon);else if(k==='t')$('timer').onclick();else if(k==='w')$('rot').onclick();else if(k==='f')$('fs').onclick()});
+function fromHash(){const id=location.hash.replace('#',''),i=scenes.findIndex(s=>s.id===id);return i}
+addEventListener('hashchange',()=>{const i=fromHash();if(i>=0)go(i,true)});
+addEventListener('resize',fit);
+
+const b0=parseFloat(store.get('bright'));if(b0>=.2&&b0<=1)bright=b0;
+let i0=fromHash();if(i0<0)i0=scenes.findIndex(s=>s.id===store.get('scene'));if(i0>=0)cur=i0;
+fit();label();idle(false);requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
