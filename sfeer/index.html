@@ -818,7 +818,7 @@ const randDir=()=>{let x,y,z,l;do{x=rr(-1,1);y=rr(-1,1);z=rr(-1,1);l=x*x+y*y+z*z
 let AC=null;const RG={};
 const sfx={moan(){},crackle(){},chirp(){},ping(){},creak(){},gust(){},click(){},bubble(){},rope(){},train(){},brake(){},chime(){},call(){},thump(){},leaves(){}};
 function initAudio(){if(AC)return;try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}
-  const M=AC.createGain();M.gain.value=0.9;M.connect(AC.destination);
+  const M=AC.createGain();M.gain.value=0.9;const lim=AC.createDynamicsCompressor();lim.threshold.value=-10;lim.knee.value=6;lim.ratio.value=12;lim.attack.value=0.003;lim.release.value=0.25;M.connect(lim);lim.connect(AC.destination);
   const nb=AC.createBuffer(1,AC.sampleRate*4,AC.sampleRate),nd=nb.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
   const noise=()=>{const s=AC.createBufferSource();s.buffer=nb;s.loop=true;s.start();return s};
   const filt=(type,f,Q=1)=>{const x=AC.createBiquadFilter();x.type=type;x.frequency.value=f;x.Q.value=Q;return x};
@@ -829,7 +829,7 @@ function initAudio(){if(AC)return;try{AC=new (window.AudioContext||window.webkit
   {const a=osc('sine',110),b=osc('sine',164.8),f=filt('lowpass',500),gg=gain(0.05);a.connect(f);b.connect(f);f.connect(gg);gg.connect(RG.hub);lfo(0.1,0.02,gg.gain)}
   {const n=noise(),f=filt('lowpass',150),gg=gain(0.8);n.connect(f);f.connect(gg);gg.connect(RG.abyss);lfo(0.07,0.3,gg.gain);
    const s=osc('sine',42),sg=gain(0.12);s.connect(sg);sg.connect(RG.abyss)}
-  const verb=(dest,t1,t2,fb)=>{const inp=gain(1),d1=AC.createDelay(2),d2=AC.createDelay(2),f1=gain(fb),f2=gain(fb),lp=filt('lowpass',1800);
+  const verb=(dest,t1,t2,fb)=>{const inp=gain(1),d1=AC.createDelay(2),d2=AC.createDelay(2),f1=gain(fb*0.45),f2=gain(fb*0.45),lp=filt('lowpass',1800);
     d1.delayTime.value=t1;d2.delayTime.value=t2;inp.connect(dest);inp.connect(d1);inp.connect(d2);d1.connect(lp);d2.connect(lp);lp.connect(f1);lp.connect(f2);f1.connect(d2);f2.connect(d1);lp.connect(dest);return inp};
   const cv=verb(RG.cathedral,0.37,0.53,0.45);
   {const f=filt('lowpass',800),gg=gain(0.035);for(const fq of[55,82.4,110,130.8,164.8]){const o=osc('triangle',fq);o.detune.value=rr(-6,6);o.connect(f)}f.connect(gg);gg.connect(cv);lfo(0.05,0.015,gg.gain);
@@ -845,7 +845,7 @@ function initAudio(){if(AC)return;try{AC=new (window.AudioContext||window.webkit
   sfx.chirp=()=>{const p=AC.createStereoPanner();p.pan.value=rr(-1,1);p.connect(RG.forest);const t0=AC.currentTime,n=2+Math.floor(R()*3),f0=rr(2600,4200);
     for(let i=0;i<n;i++){const o=AC.createOscillator(),g=gain(0),t=t0+i*0.13;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f0*rr(1.2,1.5),t+0.07);
       o.connect(g);g.connect(p);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.04,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+0.09);o.start(t);o.stop(t+0.1)}};
-  sfx.ping=()=>{const o=AC.createOscillator(),g=gain(0);o.frequency.value=1320;o.connect(g);g.connect(wv);env(g,0.22,0.005,2.2);o.start();o.stop(AC.currentTime+2.5)};
+  sfx.ping=()=>{const o=AC.createOscillator(),g=gain(0);o.frequency.value=1320;o.connect(g);g.connect(wv);env(g,0.12,0.005,1.6);o.start();o.stop(AC.currentTime+2.5)};
   sfx.creak=()=>{const o=AC.createOscillator(),f=filt('bandpass',420,4),g=gain(0);o.type='sawtooth';const t=AC.currentTime;o.frequency.setValueAtTime(rr(55,70),t);o.frequency.linearRampToValueAtTime(rr(80,110),t+1.2);
     o.connect(f);f.connect(g);g.connect(wv);env(g,0.14,0.3,1.2);o.start(t);o.stop(t+1.6)};
   {const n=noise(),f=filt('bandpass',900,0.6),gg=gain(0.16);n.connect(f);f.connect(gg);gg.connect(RG.desert);lfo(0.08,0.1,gg.gain);lfo(0.13,300,f.frequency);
@@ -879,7 +879,7 @@ function initAudio(){if(AC)return;try{AC=new (window.AudioContext||window.webkit
     for(let i=0;i<3;i++){const o=AC.createOscillator(),g=gain(0),t=t0+i*0.15;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f0*1.3,t+0.08);o.connect(g);g.connect(p);
      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.035,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+0.1);o.start(t);o.stop(t+0.12)}}else chirpForest()};
   setRoomAudio(cur)}
-function setRoomAudio(k){if(!AC)return;for(const n in RG)RG[n].gain.setTargetAtTime(n===k?1:0,AC.currentTime,0.6)}
+function setRoomAudio(k){if(!AC)return;if(AC.state!=='running')AC.resume().catch(()=>{});for(const n in RG)RG[n].gain.setTargetAtTime(n===k?1:0,AC.currentTime,0.6)}
 
 /* ---------- room switching ---------- */
 let cur='hub',roomT=0,fade=0,fadeDir=0,pending=null;
