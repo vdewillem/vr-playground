@@ -9,3 +9,4 @@ Small WebXR experiments, served with GitHub Pages: https://vdewillem.github.io/v
 
 Add a new experiment as its own folder with an `index.html` and link it from the root `index.html`.
 - `sfeer/` — SFEER, an atmosphere sampler with nine portal worlds (raymarching, splats, point clouds; single HTML file, three.js from CDN)
+- `aerostat/` — AEROSTAT, a calm VR zeppelin flight over a splat forest with mooring goals (single HTML file, three.js from CDN)
