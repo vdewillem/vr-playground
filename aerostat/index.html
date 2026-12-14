@@ -35,7 +35,7 @@ canvas{display:block}button{font:inherit;cursor:pointer}
   <p id="vrnote">Zoeken naar een headset…</p>
   <div class="cols">
     <div><h2>VR</h2><ul>
-      <li><b>Grip</b> op het stuurwiel en draai het: links of rechts.</li>
+      <li><b>Grip</b> op het stuurwiel en draai het. Laat je het los vlak bij het midden, dan klikt het recht. Het rode roer achteraan toont de stand.</li>
       <li><b>Grip</b> op de rechterhendel: vooruit duwen is gas geven. Op de linkerhendel: naar je toe trekken is stijgen, wegduwen is dalen.</li>
       <li>Of met de sticks: <b>rechts</b> sturen en stijgen of dalen, <b>links</b> voor/achter is gas.</li>
       <li><b>Linkerstick opzij</b>: draai jezelf 30°. <b>Trekker</b>: teleporteer over het dek.</li>
@@ -43,7 +43,7 @@ canvas{display:block}button{font:inherit;cursor:pointer}
     </ul></div>
     <div><h2>Desktop</h2><ul>
       <li><b>Muis</b>: kijken.</li>
-      <li><b>A/D</b>: stuurwiel. <b>W/S</b>: gas.</li>
+      <li><b>A/D</b>: stuurwiel, <b>C</b>: roer recht. <b>W/S</b>: gas.</li>
       <li><b>R/F</b>: stijgen of dalen. <b>H</b>: misthoorn.</li>
     </ul><p style="margin:8px 0 0;opacity:.8">Aanmeren: kom traag (onder 9 km/u) tot bij de mast, op de hoogte van de lamp.</p></div>
   </div>
@@ -198,8 +198,7 @@ for(const s of[-1,1]){box(0.05,0.05,9.6,s*2.55,1.05,0,brass);box(0.03,0.03,9.6,s
 box(5.1,0.05,0.05,0,1.05,-4.85,brass);box(5.1,0.03,0.03,0,0.55,-4.85,brass);
 {const c=document.createElement('canvas');c.width=512;c.height=256;const x=c.getContext('2d');x.fillStyle='#3a2a1e';x.fillRect(0,0,512,256);
   for(let i=0;i<4;i++){x.fillStyle='#ffcf8a';x.fillRect(30+i*122,60,90,90);x.fillStyle='#3a2a1e';x.fillRect(73+i*122,60,4,90);x.fillRect(30+i*122,103,90,4)}
-  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;box(5.2,2.5,1.4,0,1.25,4.2,new THREE.MeshStandardMaterial({color:0x4a3626,roughness:0.8}));
-  const w=new THREE.Mesh(new THREE.PlaneGeometry(5,2.5),new THREE.MeshBasicMaterial({map:t}));w.position.set(0,1.25,3.49);Z.add(w)}
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;box(4.4,0.45,0.5,0,0.225,4.45,new THREE.MeshStandardMaterial({color:0x4a3626,roughness:0.8}));box(4.4,0.06,0.5,0,0.48,4.45,brass);box(5.1,0.05,0.05,0,1.05,4.85,brass);box(5.1,0.03,0.03,0,0.55,4.85,brass)}
 // envelope
 {const g=new THREE.SphereGeometry(1,64,40);g.scale(8,7,38);const env=new THREE.Mesh(g,new THREE.ShaderMaterial({uniforms:U,
   vertexShader:`varying vec3 vP,vN;void main(){vP=position;vN=normalize(mat3(modelMatrix)*(position/vec3(64.,49.,1444.)));gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -210,6 +209,8 @@ box(5.1,0.05,0.05,0,1.05,-4.85,brass);box(5.1,0.03,0.03,0,0.55,-4.85,brass);
   env.position.set(0,13.5,0);Z.add(env);
   for(const[a,s]of[[0,1],[Math.PI/2,1],[Math.PI,1],[-Math.PI/2,1]]){const f=new THREE.Mesh(new THREE.BoxGeometry(0.15,6,7),new THREE.MeshStandardMaterial({color:0x8a7d6c,roughness:0.7}));
     f.position.set(Math.sin(a)*5,13.5+Math.cos(a)*5,33);f.rotation.z=-a;Z.add(f)}
+  const rudders=[];for(const yy of[8.4,18.6]){const hg=new THREE.Group();hg.position.set(0,yy,36.4);Z.add(hg);const fl=new THREE.Mesh(new THREE.BoxGeometry(0.14,5.2,2.4),new THREE.MeshStandardMaterial({color:0x9a3a22,roughness:0.7}));fl.position.z=1.2;hg.add(fl);rudders.push(hg)}
+  window.__rud=rudders;
   const pts=[];for(const sx of[-1,1])for(const sz of[-1,1]){pts.push(new V3(sx*2.55,1.05,sz*4.8),new V3(sx*4.2,7.0,sz*12),new V3(sx*2.55,1.05,sz*4.8),new V3(sx*1.5,6.6,sz*4))}
   Z.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x1a1410})))}
 const props=[];
@@ -229,9 +230,10 @@ function lever(x,col){const p=new THREE.Group();p.position.set(x,0.92,-3.86);Z.a
   box(0.06,0.04,0.36,x,0.9,-3.86,dark);return{p,k,th:0,held:null}}
 const LT=lever(0.72,0x2a8a4a),LA=lever(-0.72,0x2a5aa0);
 const ic=document.createElement('canvas');ic.width=1024;ic.height=420;const ix=ic.getContext('2d'),itex=new THREE.CanvasTexture(ic);itex.colorSpace=THREE.SRGBColorSpace;
-const panel=new THREE.Mesh(new THREE.PlaneGeometry(1.2,0.49),new THREE.MeshBasicMaterial({map:itex}));panel.position.set(0,1.82,-4.55);panel.rotation.x=0.12;Z.add(panel);
+const panel=new THREE.Mesh(new THREE.PlaneGeometry(0.86,0.353),new THREE.MeshBasicMaterial({map:itex}));panel.rotation.order='YXZ';panel.position.set(-1.32,1.08,-3.7);panel.rotation.set(-0.6,0.34,0);
+box(0.9,1.0,0.12,-1.36,0.5,-3.82,new THREE.MeshStandardMaterial({color:0x4a3626,roughness:0.75})).rotation.y=0.34;Z.add(panel);
 const mc=document.createElement('canvas');mc.width=1024;mc.height=220;const mx=mc.getContext('2d'),mtex=new THREE.CanvasTexture(mc);mtex.colorSpace=THREE.SRGBColorSpace;
-const msg=new THREE.Mesh(new THREE.PlaneGeometry(2.6,0.56),new THREE.MeshBasicMaterial({map:mtex,transparent:true,depthWrite:false}));msg.position.set(0,2.62,-4.8);Z.add(msg);let msgT=0;
+const msg=new THREE.Mesh(new THREE.PlaneGeometry(2.6,0.56),new THREE.MeshBasicMaterial({map:mtex,transparent:true,depthWrite:false}));msg.position.set(0,3.2,-5.2);Z.add(msg);let msgT=0;
 function say(a,b,dur=6){mx.clearRect(0,0,1024,220);mx.fillStyle='rgba(30,16,8,.6)';mx.fillRect(0,0,1024,220);mx.textAlign='center';mx.fillStyle='#fff2dc';
   mx.font='800 84px "Avenir Next","Segoe UI",system-ui,sans-serif';mx.fillText(a,512,105);mx.font='500 46px "Avenir Next","Segoe UI",system-ui,sans-serif';mx.fillStyle='#ffc27a';mx.fillText(b||'',512,175);mtex.needsUpdate=true;msgT=dur}
 
@@ -241,7 +243,7 @@ let gi=0,moorT=0,doneT=0,legT=0,lastLeg=0;G[0].beam.visible=true;
 function drawPanel(){const x=ix;x.fillStyle='#21160e';x.fillRect(0,0,1024,420);x.strokeStyle='#c9a25a';x.lineWidth=6;x.strokeRect(6,6,1012,408);
   const head=((-F.yaw*180/Math.PI)%360+360)%360,g=G[Math.min(gi,G.length-1)],dx=g.x-F.x,dz=g.z-F.z,dist=Math.hypot(dx,dz);
   const brg=Math.atan2(dx,-dz),rel=Math.atan2(Math.sin(brg+F.yaw),Math.cos(brg+F.yaw));
-  x.save();x.translate(200,210);x.strokeStyle='#8a7350';x.lineWidth=4;x.beginPath();x.arc(0,0,150,0,7);x.stroke();
+  x.save();x.translate(190,190);x.strokeStyle='#8a7350';x.lineWidth=4;x.beginPath();x.arc(0,0,140,0,7);x.stroke();
   x.fillStyle='#e8d8b8';x.font='700 30px system-ui';x.textAlign='center';
   for(const[l,a]of[['N',0],['O',90],['Z',180],['W',270]]){const r=(a-head)*Math.PI/180;x.fillText(l,Math.sin(r)*122,-Math.cos(r)*122+10)}
   if(gi<G.length){x.rotate(rel);x.fillStyle='#ffb35c';x.beginPath();x.moveTo(0,-95);x.lineTo(26,0);x.lineTo(0,-16);x.lineTo(-26,0);x.fill()}x.restore();
@@ -252,6 +254,8 @@ function drawPanel(){const x=ix;x.fillStyle='#21160e';x.fillRect(0,0,1024,420);x
   x.font='700 40px system-ui';x.fillText(`${Math.round(Math.abs(F.spd)*3.6)} km/u`,400,250);x.font='500 28px system-ui';x.fillText(F.spd<-0.1?'achteruit':'snelheid',600,248);
   x.fillStyle='#3a2a1e';x.fillRect(400,280,580,22);x.fillStyle='#2a8a4a';const t=F.thr;x.fillRect(400+580*0.23,280,580*0.77*Math.max(0,t),22);x.fillStyle='#a05a2a';x.fillRect(400+580*0.23*(1+Math.min(0,t)/0.3),280,580*0.23*(-Math.min(0,t)/0.3),22);
   x.fillStyle='#e8d8b8';x.font='500 26px system-ui';x.fillText('gas',400,330);
+  const rd=clamp(F.wheel/(Math.PI*2),-1,1);x.fillStyle='#3a2a1e';x.fillRect(40,380,300,14);x.fillStyle='#c9a25a';x.fillRect(188,372,4,30);x.fillStyle=Math.abs(rd)<0.02?'#9be27a':'#ffb35c';x.fillRect(184-rd*140,374,12,26);
+  x.font='500 22px system-ui';x.fillText(Math.abs(rd)<0.02?'roer midden':rd>0?'roer bakboord (links)':'roer stuurboord (rechts)',40,368);
   x.fillStyle=moorT>0?'#9be27a':'#8a7350';x.fillText(moorT>0?`aanmeren… ${Math.round(moorT/2.5*100)}%`:(agl<26?'laag over de bomen':`stijg/daal ${F.vs>=0?'+':''}${F.vs.toFixed(1)} m/s`),560,330);
   x.fillStyle='#9a8a70';x.font='500 24px system-ui';x.fillText(legT<40&&gi===0?'grip op het stuurwiel en de hendels · of gebruik de sticks':`etappe ${Math.min(gi+1,4)}/4 · ${Math.floor(legT/60)}:${String(Math.floor(legT%60)).padStart(2,'0')}`,400,385);
   itex.needsUpdate=true}
@@ -270,6 +274,7 @@ function initAudio(){if(AC)return;try{AC=new (window.AudioContext||window.webkit
   {const n=noise(),f=filt('highpass',2200);A.leaf=gain(0);n.connect(f);f.connect(A.leaf);A.leaf.connect(M)}
   A.nb=nb;A.M=M;A.filt=filt;A.gain=gain}
 function env(g,peak,a,d){const t=AC.currentTime;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+a);g.gain.exponentialRampToValueAtTime(0.0001,t+a+d)}
+function clickRudder(){if(!AC)return;const o=AC.createOscillator(),g=A.gain(0),t=AC.currentTime;o.type='square';o.frequency.value=180;o.connect(g);g.connect(A.M);g.gain.setValueAtTime(0.08,t);g.gain.exponentialRampToValueAtTime(0.0001,t+0.06);o.start(t);o.stop(t+0.08)}
 function horn(){if(!AC)return;const f=A.filt('lowpass',600),g=A.gain(0);f.connect(g);g.connect(A.M);for(const fq of[98,123.5]){const o=AC.createOscillator();o.type='sawtooth';o.frequency.value=fq;o.connect(f);o.start();o.stop(AC.currentTime+2.4)}env(g,0.25,0.15,2.1)}
 function chime(){if(!AC)return;[[523,0],[659,0.18],[784,0.36],[1046,0.6]].forEach(([fq,d])=>{const o=AC.createOscillator(),g=A.gain(0),t=AC.currentTime+d;o.frequency.value=fq;o.connect(g);g.connect(A.M);
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.12,t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t+1.2);o.start(t);o.stop(t+1.3)})}
@@ -287,16 +292,16 @@ for(let i=0;i<2;i++){const c=renderer.xr.getController(i);rig.add(c);const grip=
 const tmp=new V3(),tmp2=new V3(),UP=new V3(0,1,0);
 function pulse(s,v=0.4,ms=40){try{s.src.gamepad.hapticActuators[0].pulse(v,ms)}catch(e){}}
 function tryGrab(s){s.grip.getWorldPosition(tmp);
-  const wl=wheel.worldToLocal(tmp.clone());if(Math.abs(Math.hypot(wl.x,wl.y)-0.42)<0.16&&Math.abs(wl.z)<0.16){s.held='wheel';s.last=Math.atan2(wl.y,wl.x);pulse(s);return}
+  const wl=Z.worldToLocal(tmp.clone()).sub(wheel.position);if(Math.abs(Math.hypot(wl.x,wl.y)-0.42)<0.16&&Math.abs(wl.z)<0.16){s.held='wheel';s.last=Math.atan2(wl.y,wl.x);pulse(s);return}
   for(const L of[LT,LA]){L.k.getWorldPosition(tmp2);if(tmp.distanceTo(tmp2)<0.17){s.held=L;L.held=s;pulse(s);return}}}
-function holdUpdate(s){s.grip.getWorldPosition(tmp);
-  if(s.held==='wheel'){const wl=wheel.worldToLocal(tmp.clone()),a=Math.atan2(wl.y,wl.x);let d=a-s.last;d=Math.atan2(Math.sin(d),Math.cos(d));s.last=a;F.wheel=clamp(F.wheel+d,-Math.PI*2.5,Math.PI*2.5);if(Math.abs(d)>0.05)pulse(s,0.1,10)}
-  else if(s.held){const L=s.held,l=L.p.worldToLocal(tmp.clone());L.th=clamp(Math.atan2(-l.z,l.y),-0.75,0.75)}}
-function release(s){if(s.held&&s.held!=='wheel')s.held.held=null;s.held=null}
+function holdUpdate(s,dt){s.grip.getWorldPosition(tmp);
+  if(s.held==='wheel'){const before=F.wheel;const wl=Z.worldToLocal(tmp.clone()).sub(wheel.position),a=Math.atan2(wl.y,wl.x);let d=a-s.last;d=Math.atan2(Math.sin(d),Math.cos(d));s.last=a;F.wheel=clamp(F.wheel+d,-Math.PI*2.5,Math.PI*2.5);if(Math.abs(d)>0.05)pulse(s,0.1,10);if(Math.sign(before)!==Math.sign(F.wheel)&&before!==0){pulse(s,0.7,50);clickRudder()}}
+  else if(s.held){const L=s.held,l=Z.worldToLocal(tmp.clone()).sub(L.p.position),th=clamp(Math.atan2(-l.z,Math.max(0.05,l.y)),-0.75,0.75);L.th+=(th-L.th)*Math.min(1,dt*14)}}
+function release(s){if(s.held==='wheel'&&Math.abs(F.wheel)<0.3){F.wheel=0;pulse(s,0.6,60);clickRudder()}if(s.held&&s.held!=='wheel')s.held.held=null;s.held=null}
 let desk=false,yaw=0,pitch=0;const keys=new Set();const cvs=renderer.domElement;
 cvs.addEventListener('click',()=>{if(desk&&document.pointerLockElement!==cvs)cvs.requestPointerLock?.()});
 addEventListener('mousemove',e=>{if(document.pointerLockElement!==cvs)return;yaw-=e.movementX*0.0022;pitch=clamp(pitch-e.movementY*0.0022,-1.4,1.4)});
-addEventListener('keydown',e=>{keys.add(e.code);if(desk&&e.code==='KeyH')horn()});addEventListener('keyup',e=>keys.delete(e.code));
+addEventListener('keydown',e=>{keys.add(e.code);if(desk&&e.code==='KeyH')horn();if(desk&&e.code==='KeyC'){F.wheel=0;clickRudder()}});addEventListener('keyup',e=>keys.delete(e.code));
 if(navigator.xr){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{$('bvr').disabled=!ok;$('vrnote').textContent=ok?'Headset gevonden.':'Geen VR-headset gevonden. Speel op desktop, of open deze pagina in de Quest-browser.'}).catch(()=>{$('vrnote').textContent='WebXR is niet beschikbaar in dit venster.'})}
 else $('vrnote').textContent='Deze browser heeft geen WebXR. Open de pagina in de Quest-browser voor VR.';
 $('bvr').onclick=async()=>{initAudio();AC&&AC.resume();try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});await renderer.xr.setSession(s);desk=false;$('start').style.display='none';
@@ -311,7 +316,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
   if(xr){const vc=renderer.xr.getCamera().cameras[0];U.uH.value=vc&&vc.viewport.w>0?vc.viewport.w:1700}else U.uH.value=cvs.height;
   let stickYaw=0,stickClimb=null;
   if(xr){for(const s of ctrls){if(!s.src||!s.src.gamepad)continue;const gp=s.src.gamepad,b=gp.buttons,pr=i=>!!(b[i]&&b[i].pressed),edge=i=>pr(i)&&!s.prev[i];
-      if(edge(1))tryGrab(s);if(!pr(1)&&s.held)release(s);if(s.held)holdUpdate(s);
+      if(edge(1))tryGrab(s);if(!pr(1)&&s.held)release(s);if(s.held)holdUpdate(s,dt);
       const ax=gp.axes.length>=4?gp.axes[2]:0,ay=gp.axes.length>=4?gp.axes[3]:0;
       if(s.src.handedness==='right'){if(Math.abs(ax)>0.15)stickYaw=-ax;if(Math.abs(ay)>0.15)stickClimb=-ay}
       else{if(Math.abs(ay)>0.15&&!LT.held)LT.th=clamp(LT.th-ay*dt*0.6,-0.75,0.75);
@@ -320,7 +325,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
       // teleport over the deck
       s.c.getWorldPosition(O);D.set(0,0,-1).transformDirection(s.c.matrixWorld);const held=pr(0);
       if(held){const o=Z.worldToLocal(O.clone()),d=D.clone().transformDirection(new THREE.Matrix4().copy(Z.matrixWorld).invert());s.tgt=null;
-        if(d.y<-0.05){const t=-o.y/d.y,p=o.addScaledVector(d,t);if(Math.abs(p.x)<2.3&&p.z>-3.4&&p.z<3.3)s.tgt=p}
+        if(d.y<-0.05){const t=-o.y/d.y,p=o.addScaledVector(d,t);if(Math.abs(p.x)<2.3&&p.z>-3.3&&p.z<4.0)s.tgt=p}
         s.line.visible=true;s.line.scale.z=s.tgt?O.distanceTo(Z.localToWorld(s.tgt.clone())):3;s.ring.visible=!!s.tgt;if(s.tgt)s.ring.position.copy(s.tgt).setY(0.02)}
       else{if(s.prev[0]&&s.tgt){camera.getWorldPosition(tmp);Z.worldToLocal(tmp);rig.position.x+=s.tgt.x-tmp.x;rig.position.z+=s.tgt.z-tmp.z}s.tgt=null;s.line.visible=false;s.ring.visible=false}
       s.prev=b.map(x=>x.pressed)}}
@@ -340,7 +345,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
   if(F.y<minY){F.y+=(minY-F.y)*(1-Math.exp(-dt*3));F.vs=Math.max(F.vs,0);F.spd*=Math.exp(-dt*0.6)}
   F.y=Math.min(F.y,760);const e=Math.max(Math.abs(F.x),Math.abs(F.z));if(e>1050){F.x*=1050/e;F.z*=1050/e;if(msgT<=0)say('Einde van de kaart','keer om')}
   Z.position.set(F.x,F.y,F.z);Z.rotation.y=F.yaw;
-  wheel.rotation.z=F.wheel;LT.p.rotation.x=-LT.th;LA.p.rotation.x=-LA.th;for(const p of props)p.rotation.z+=dt*(2+Math.abs(F.thr)*16)*Math.sign(F.thr||1);
+  wheel.rotation.z=F.wheel;for(const r of window.__rud)r.rotation.y+=(-clamp(F.wheel/(Math.PI*2),-1,1)*0.6-r.rotation.y)*Math.min(1,dt*3);LT.p.rotation.x=-LT.th;LA.p.rotation.x=-LA.th;for(const p of props)p.rotation.z+=dt*(2+Math.abs(F.thr)*16)*Math.sign(F.thr||1);
   // goals
   if(gi<G.length){const g=G[gi],dh=Math.hypot(g.x-F.x,g.z-F.z),dy=F.y-g.top;g.lamp.material.color.setHSL(0.09,1,0.5+0.3*Math.sin(U.uT.value*4));
     if(dh<18&&dy>-6&&dy<8&&Math.abs(F.spd)<2.5){moorT+=dt;if(moorT>=2.5){chime();try{for(const s of ctrls)pulse(s,0.8,200)}catch(e){}
