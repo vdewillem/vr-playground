@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AEROSTAT — zeppelin over het woud</title>
+<title>AEROSTAT — airship over the forest</title>
 <meta name="claude:search" content="AEROSTAT is a calm WebXR airship flight game. You stand on the open deck of a zeppelin, turn a real ship's wheel and push brass levers for throttle and altitude, and fly low over a forest of thousands of soft splat trees, valleys, a river, a lake and a mountain. Moor at four masts, the last one on the summit. Golden afternoon light, synthesised wind and engine sound, playable in a VR headset or on desktop.">
 <style>
 :root{--ink:#fff4e6;--card:rgba(38,22,14,.82);--line:rgba(255,255,255,.15);--acc:#ffb35c;--ok:#9be27a}
@@ -30,29 +30,29 @@ canvas{display:block}button{font:inherit;cursor:pointer}
 </style>
 <div id="start"><div id="card">
   <h1>AEROSTAT</h1>
-  <p>Een luchtschip, een stuurwiel en een woud tot aan de horizon. Meer aan bij vier masten. De laatste staat op de top van de berg.</p>
-  <div class="btns"><button id="bvr" disabled>Enter VR</button><button id="bdesk" class="alt">Op desktop</button></div>
-  <p id="vrnote">Zoeken naar een headset…</p>
+  <p>An airship, a ship's wheel and a forest to the horizon. Moor at four masts. The last one stands on the summit.</p>
+  <div class="btns"><button id="bvr" disabled>Enter VR</button><button id="bdesk" class="alt">Play on desktop</button></div>
+  <p id="vrnote">Looking for a headset…</p>
   <div class="cols">
     <div><h2>VR</h2><ul>
-      <li><b>Grip</b> op het stuurwiel en draai het. Laat je het los vlak bij het midden, dan klikt het recht. Het rode roer achteraan toont de stand.</li>
-      <li><b>Grip</b> op de rechterhendel: vooruit duwen is gas geven. Op de linkerhendel: naar je toe trekken is stijgen, wegduwen is dalen.</li>
-      <li>Of met de sticks: <b>rechts</b> sturen en stijgen of dalen, <b>links</b> voor/achter is gas.</li>
-      <li><b>Linkerstick opzij</b>: draai jezelf 30°. <b>Trekker</b>: teleporteer over het dek.</li>
-      <li><b>B/Y</b>: misthoorn.</li>
+      <li><b>Grip</b> the wheel and turn it. Let go near the middle and it clicks straight. Look back at the red rudders to see where it stands.</li>
+      <li><b>Grip</b> the right lever: push forward for power. It clicks into neutral in the middle. Left lever: pull towards you to climb, push away to sink.</li>
+      <li>Or use the sticks: <b>right</b> to steer and climb or sink, <b>left</b> forward/back for power.</li>
+      <li><b>Left stick sideways</b>: turn yourself 30°. <b>Trigger</b>: teleport across the deck.</li>
+      <li><b>B/Y</b>: foghorn.</li>
     </ul></div>
     <div><h2>Desktop</h2><ul>
-      <li><b>Muis</b>: kijken.</li>
-      <li><b>A/D</b>: stuurwiel, <b>C</b>: roer recht. <b>W/S</b>: gas.</li>
-      <li><b>R/F</b>: stijgen of dalen. <b>H</b>: misthoorn.</li>
-    </ul><p style="margin:8px 0 0;opacity:.8">Aanmeren: kom traag (onder 9 km/u) tot bij de mast, op de hoogte van de lamp.</p></div>
+      <li><b>Mouse</b>: look.</li>
+      <li><b>A/D</b>: wheel, <b>C</b>: rudder straight. <b>W/S</b>: power.</li>
+      <li><b>R/F</b>: climb or sink. <b>H</b>: foghorn.</li>
+    </ul><p style="margin:8px 0 0;opacity:.8">To moor: come in slowly (needle in the green) next to the mast, level with its lamp.</p></div>
   </div>
 </div></div>
 
 <style>
 #hud{position:fixed;left:14px;top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:13px;display:none;pointer-events:none;font-variant-numeric:tabular-nums}
 </style>
-<div id="hud">A/D sturen · W/S gas · R/F stijgen/dalen · H hoorn</div>
+<div id="hud">A/D steer · W/S power · R/F climb/sink · C centre rudder · H horn</div>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script type="module">
@@ -96,10 +96,10 @@ const dens=(x,z)=>n3(x*0.006,11,z*0.006);
 function pick(cx,cz,r,score){let best=null,bs=-1e9;for(let i=0;i<500;i++){const a=R()*6.283,q=r*Math.sqrt(R()),x=cx+Math.cos(a)*q,z=cz+Math.sin(a)*q,h=H(x,z);if(h<WL+3)continue;const s=score(x,z,h);if(s>bs){bs=s;best=[x,z]}}return best}
 const START=[0,760];
 const G=[
-  {name:'Meerhoeve',sub:'een open plek in het woud',p:pick(40,380,170,(x,z,h)=>-slope(x,z)*80-Math.abs(h-90)*0.1)},
-  {name:'Meerkant',sub:'aan de oever van het meer',p:pick(-120,150,230,(x,z,h)=>-Math.abs(Math.hypot(x+120,z-150)-200)*0.5-slope(x,z)*60-Math.abs(h-(WL+8)))},
-  {name:'Wolfsrug',sub:'op de bergkam',p:pick(-330,-330,260,(x,z,h)=>h-slope(x,z)*40)},
-  {name:'De Top',sub:'omdat hij er staat',p:pick(PEAK[0],PEAK[1],140,(x,z,h)=>h)}];
+  {name:'Mere Farm',sub:'a clearing in the forest',p:pick(40,380,170,(x,z,h)=>-slope(x,z)*80-Math.abs(h-90)*0.1)},
+  {name:'Lakeside',sub:'on the shore of the lake',p:pick(-120,150,230,(x,z,h)=>-Math.abs(Math.hypot(x+120,z-150)-200)*0.5-slope(x,z)*60-Math.abs(h-(WL+8)))},
+  {name:'Wolf Ridge',sub:'on the mountain ridge',p:pick(-330,-330,260,(x,z,h)=>h-slope(x,z)*40)},
+  {name:'The Summit',sub:'because it is there',p:pick(PEAK[0],PEAK[1],140,(x,z,h)=>h)}];
 for(const g of G){g.x=g.p[0];g.z=g.p[1];g.ground=H(g.x,g.z);g.top=g.ground+28}
 
 {const geo=new THREE.PlaneGeometry(SIZE,SIZE,N,N).rotateX(-Math.PI/2);const p=geo.attributes.position,col=new Float32Array(p.count*3);
@@ -228,7 +228,7 @@ wheel.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.08,12).rotateX(M
 function lever(x,col){const p=new THREE.Group();p.position.set(x,0.92,-3.86);Z.add(p);const arm=new THREE.Mesh(new THREE.CylinderGeometry(0.014,0.014,0.38,8),brass);arm.position.y=0.19;p.add(arm);
   const k=new THREE.Mesh(new THREE.SphereGeometry(0.045,12,10),new THREE.MeshStandardMaterial({color:col,roughness:0.4}));k.position.y=0.38;p.add(k);
   box(0.06,0.04,0.36,x,0.9,-3.86,dark);return{p,k,th:0,held:null}}
-const LT=lever(0.72,0x2a8a4a),LA=lever(-0.72,0x2a5aa0);
+const LT=lever(0.72,0x2a8a4a),LA=lever(-0.72,0x2a5aa0);box(0.1,0.012,0.03,0.72,0.925,-3.86,new THREE.MeshBasicMaterial({color:0xf2e6cc}));
 const ic=document.createElement('canvas');ic.width=1024;ic.height=420;const ix=ic.getContext('2d'),itex=new THREE.CanvasTexture(ic);itex.colorSpace=THREE.SRGBColorSpace;
 const panel=new THREE.Mesh(new THREE.PlaneGeometry(0.86,0.353),new THREE.MeshBasicMaterial({map:itex}));panel.rotation.order='YXZ';panel.position.set(-1.32,1.08,-3.7);panel.rotation.set(-0.6,0.34,0);
 box(0.9,1.0,0.12,-1.36,0.5,-3.82,new THREE.MeshStandardMaterial({color:0x4a3626,roughness:0.75})).rotation.y=0.34;Z.add(panel);
@@ -240,26 +240,43 @@ function say(a,b,dur=6){mx.clearRect(0,0,1024,220);mx.fillStyle='rgba(30,16,8,.6
 /* ---------- flight ---------- */
 const F={x:START[0],z:START[1],y:0,yaw:0,spd:0,vs:0,yr:0,thr:0,climb:0,wheel:0,low:0};F.y=Math.max(H(F.x,F.z),WL)+55;
 let gi=0,moorT=0,doneT=0,legT=0,lastLeg=0;G[0].beam.visible=true;
+function dial(x,cx,cy,r,a0,a1,ticks){x.strokeStyle='#8a7350';x.lineWidth=5;x.beginPath();x.arc(cx,cy,r,a0,a1);x.stroke();
+  x.lineWidth=3;for(let i=0;i<=ticks;i++){const a=a0+(a1-a0)*i/ticks,l=i%2?10:18;x.beginPath();x.moveTo(cx+Math.cos(a)*(r-l),cy+Math.sin(a)*(r-l));x.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r);x.stroke()}}
+function needle(x,cx,cy,a,len,w,col){x.save();x.translate(cx,cy);x.rotate(a);x.fillStyle=col;x.beginPath();x.moveTo(len,0);x.lineTo(0,-w);x.lineTo(-len*0.18,0);x.lineTo(0,w);x.fill();x.restore()}
+function arcBand(x,cx,cy,r,a0,a1,col,w=12){x.strokeStyle=col;x.lineWidth=w;x.beginPath();x.arc(cx,cy,r,a0,a1);x.stroke()}
 function drawPanel(){const x=ix;x.fillStyle='#21160e';x.fillRect(0,0,1024,420);x.strokeStyle='#c9a25a';x.lineWidth=6;x.strokeRect(6,6,1012,408);
   const head=((-F.yaw*180/Math.PI)%360+360)%360,g=G[Math.min(gi,G.length-1)],dx=g.x-F.x,dz=g.z-F.z,dist=Math.hypot(dx,dz);
   const brg=Math.atan2(dx,-dz),rel=Math.atan2(Math.sin(brg+F.yaw),Math.cos(brg+F.yaw));
-  x.save();x.translate(190,190);x.strokeStyle='#8a7350';x.lineWidth=4;x.beginPath();x.arc(0,0,140,0,7);x.stroke();
+  // compass with the goal arrow; a green ring fills while mooring
+  x.save();x.translate(180,185);x.strokeStyle='#8a7350';x.lineWidth=5;x.beginPath();x.arc(0,0,145,0,7);x.stroke();
+  for(let i=0;i<36;i++){const r=(i*10-head)*Math.PI/180,l=i%9===0?22:i%3===0?14:7;x.strokeStyle=i===0?'#e0503a':'#8a7350';x.lineWidth=i%9===0?5:3;
+    x.beginPath();x.moveTo(Math.sin(r)*(145-l),-Math.cos(r)*(145-l));x.lineTo(Math.sin(r)*145,-Math.cos(r)*145);x.stroke()}
   x.fillStyle='#e8d8b8';x.font='700 30px system-ui';x.textAlign='center';
-  for(const[l,a]of[['N',0],['O',90],['Z',180],['W',270]]){const r=(a-head)*Math.PI/180;x.fillText(l,Math.sin(r)*122,-Math.cos(r)*122+10)}
-  if(gi<G.length){x.rotate(rel);x.fillStyle='#ffb35c';x.beginPath();x.moveTo(0,-95);x.lineTo(26,0);x.lineTo(0,-16);x.lineTo(-26,0);x.fill()}x.restore();
-  x.textAlign='left';x.fillStyle='#ffc27a';x.font='800 46px system-ui';x.fillText(gi<G.length?g.name:'Vrije vlucht',400,72);
-  x.fillStyle='#e8d8b8';x.font='500 32px system-ui';x.fillText(gi<G.length?`${(dist/1000).toFixed(2)} km · mast op ${Math.round(g.top)} m`:'alle masten bezocht',400,118);
-  const agl=F.y-Math.max(H(F.x,F.z),WL);
-  x.font='700 40px system-ui';x.fillText(`${Math.round(F.y)} m`,400,190);x.font='500 28px system-ui';x.fillText(`hoogte · ${Math.round(agl)} m boven grond`,560,188);
-  x.font='700 40px system-ui';x.fillText(`${Math.round(Math.abs(F.spd)*3.6)} km/u`,400,250);x.font='500 28px system-ui';x.fillText(F.spd<-0.1?'achteruit':'snelheid',600,248);
-  x.fillStyle='#3a2a1e';x.fillRect(400,280,580,22);x.fillStyle='#2a8a4a';const t=F.thr;x.fillRect(400+580*0.23,280,580*0.77*Math.max(0,t),22);x.fillStyle='#a05a2a';x.fillRect(400+580*0.23*(1+Math.min(0,t)/0.3),280,580*0.23*(-Math.min(0,t)/0.3),22);
-  x.fillStyle='#e8d8b8';x.font='500 26px system-ui';x.fillText('gas',400,330);
-  const rd=clamp(F.wheel/(Math.PI*2),-1,1);x.fillStyle='#3a2a1e';x.fillRect(40,380,300,14);x.fillStyle='#c9a25a';x.fillRect(188,372,4,30);x.fillStyle=Math.abs(rd)<0.02?'#9be27a':'#ffb35c';x.fillRect(184-rd*140,374,12,26);
-  x.font='500 22px system-ui';x.fillText(Math.abs(rd)<0.02?'roer midden':rd>0?'roer bakboord (links)':'roer stuurboord (rechts)',40,368);
-  x.fillStyle=moorT>0?'#9be27a':'#8a7350';x.fillText(moorT>0?`aanmeren… ${Math.round(moorT/2.5*100)}%`:(agl<26?'laag over de bomen':`stijg/daal ${F.vs>=0?'+':''}${F.vs.toFixed(1)} m/s`),560,330);
-  x.fillStyle='#9a8a70';x.font='500 24px system-ui';x.fillText(legT<40&&gi===0?'grip op het stuurwiel en de hendels · of gebruik de sticks':`etappe ${Math.min(gi+1,4)}/4 · ${Math.floor(legT/60)}:${String(Math.floor(legT%60)).padStart(2,'0')}`,400,385);
+  for(const[l,a]of[['N',0],['E',90],['S',180],['W',270]]){const r=(a-head)*Math.PI/180;x.fillStyle=l==='N'?'#e0503a':'#e8d8b8';x.fillText(l,Math.sin(r)*105,-Math.cos(r)*105+11)}
+  x.fillStyle='#c9a25a';x.beginPath();x.moveTo(0,-150);x.lineTo(-12,-170);x.lineTo(12,-170);x.fill();
+  if(moorT>0)arcBand(x,0,0,158,-Math.PI/2,-Math.PI/2+moorT/2.5*Math.PI*2,'#9be27a',10);
+  if(gi<G.length){x.rotate(rel);const near=1-clamp(dist/1500,0,1),L=55+near*25;x.fillStyle='#ffb35c';x.beginPath();x.moveTo(0,-L);x.lineTo(24,8);x.lineTo(0,-6);x.lineTo(-24,8);x.fill()}
+  x.restore();
+  // distance to the goal: ten segments of 200 m, and the four masts
+  for(let i=0;i<10;i++){x.fillStyle=gi<G.length&&dist>i*200?'#ffb35c':'#3a2a1e';x.fillRect(48+i*27,355,21,14)}
+  for(let i=0;i<4;i++){const mx0=80+i*70,done=i<gi,curr=i===gi;x.strokeStyle=done?'#9be27a':curr?'#ffb35c':'#5a4a36';x.lineWidth=4;
+    x.beginPath();x.moveTo(mx0-10,404);x.lineTo(mx0-3,380);x.lineTo(mx0+3,380);x.lineTo(mx0+10,404);x.moveTo(mx0-8,396);x.lineTo(mx0+3,380);x.moveTo(mx0+8,396);x.lineTo(mx0-3,380);x.stroke();
+    x.fillStyle=done?'#9be27a':curr?'#ffb35c':'#5a4a36';x.beginPath();x.arc(mx0,373,6,0,7);x.fill()}
+  // altimeter: long needle = you, short green needle = the ground below, amber tick = the next mast
+  const A0=Math.PI*0.75,A1=Math.PI*2.25,amap=h=>A0+(A1-A0)*clamp(h/800,0,1),gr=Math.max(H(F.x,F.z),WL);
+  dial(x,520,210,140,A0,A1,16);arcBand(x,520,210,128,amap(gr),amap(gr+22),'#3d6b2a',10);
+  if(gi<G.length){const a=amap(g.top);x.strokeStyle='#ffb35c';x.lineWidth=8;x.beginPath();x.moveTo(520+Math.cos(a)*112,210+Math.sin(a)*112);x.lineTo(520+Math.cos(a)*148,210+Math.sin(a)*148);x.stroke()}
+  needle(x,520,210,amap(gr),70,9,'#5fae48');needle(x,520,210,amap(F.y),118,10,'#f2e6cc');
+  x.fillStyle='#c9a25a';x.beginPath();x.arc(520,210,12,0,7);x.fill();
+  const vs=clamp(F.vs/4,-1,1);x.fillStyle=vs>0?'#9be27a':'#e0803a';if(Math.abs(vs)>0.05){x.beginPath();const yb=300;x.moveTo(520,yb-vs*40);x.lineTo(500,yb);x.lineTo(540,yb);x.fill()}
+  // speed: green arc = slow enough to moor, red arc = reverse
+  const S0=Math.PI*0.75,S1=Math.PI*2.25,smap=k=>S0+(S1-S0)*clamp((k+15)/75,0,1);
+  dial(x,845,210,140,S0,S1,15);arcBand(x,845,210,128,smap(0),smap(9),'#3d6b2a',10);arcBand(x,845,210,128,smap(-15),smap(0),'#7a2e22',10);
+  needle(x,845,210,smap(F.spd*3.6),118,10,'#f2e6cc');x.fillStyle='#c9a25a';x.beginPath();x.arc(845,210,12,0,7);x.fill();
+  const th=F.thr;x.fillStyle='#3a2a1e';x.fillRect(745,330,200,16);x.fillStyle=th>=0?'#2a8a4a':'#a05a2a';x.fillRect(805,330,th>=0?140*th:60*th/0.3,16);x.fillStyle='#c9a25a';x.fillRect(803,324,4,28);
+  if(F.low>0.3){x.fillStyle=`rgba(255,120,60,${F.low})`;x.beginPath();x.arc(520,210,150,A0,A1);x.lineWidth=6;x.strokeStyle=x.fillStyle;x.stroke()}
   itex.needsUpdate=true}
-say('AEROSTAT','geef gas met de rechterhendel en volg de pijl',9);
+say('AEROSTAT','push the right lever and follow the arrow',9);
 
 /* ---------- audio ---------- */
 let AC=null;const A={};
@@ -296,18 +313,19 @@ function tryGrab(s){s.grip.getWorldPosition(tmp);
   for(const L of[LT,LA]){L.k.getWorldPosition(tmp2);if(tmp.distanceTo(tmp2)<0.17){s.held=L;L.held=s;pulse(s);return}}}
 function holdUpdate(s,dt){s.grip.getWorldPosition(tmp);
   if(s.held==='wheel'){const before=F.wheel;const wl=Z.worldToLocal(tmp.clone()).sub(wheel.position),a=Math.atan2(wl.y,wl.x);let d=a-s.last;d=Math.atan2(Math.sin(d),Math.cos(d));s.last=a;F.wheel=clamp(F.wheel+d,-Math.PI*2.5,Math.PI*2.5);if(Math.abs(d)>0.05)pulse(s,0.1,10);if(Math.sign(before)!==Math.sign(F.wheel)&&before!==0){pulse(s,0.7,50);clickRudder()}}
-  else if(s.held){const L=s.held,l=Z.worldToLocal(tmp.clone()).sub(L.p.position),th=clamp(Math.atan2(-l.z,Math.max(0.05,l.y)),-0.75,0.75);L.th+=(th-L.th)*Math.min(1,dt*14)}}
+  else if(s.held){const L=s.held,l=Z.worldToLocal(tmp.clone()).sub(L.p.position),th=clamp(Math.atan2(-l.z,Math.max(0.05,l.y)),-0.75,0.75);
+    if(L===LT&&Math.abs(th)<0.12){if(L.th!==0){pulse(s,0.6,40);clickRudder()}L.th=0}else L.th+=(th-L.th)*Math.min(1,dt*14)}}
 function release(s){if(s.held==='wheel'&&Math.abs(F.wheel)<0.3){F.wheel=0;pulse(s,0.6,60);clickRudder()}if(s.held&&s.held!=='wheel')s.held.held=null;s.held=null}
-let desk=false,yaw=0,pitch=0;const keys=new Set();const cvs=renderer.domElement;
+let desk=false,yaw=0,pitch=0,dArm=true;const keys=new Set();const cvs=renderer.domElement;
 cvs.addEventListener('click',()=>{if(desk&&document.pointerLockElement!==cvs)cvs.requestPointerLock?.()});
 addEventListener('mousemove',e=>{if(document.pointerLockElement!==cvs)return;yaw-=e.movementX*0.0022;pitch=clamp(pitch-e.movementY*0.0022,-1.4,1.4)});
 addEventListener('keydown',e=>{keys.add(e.code);if(desk&&e.code==='KeyH')horn();if(desk&&e.code==='KeyC'){F.wheel=0;clickRudder()}});addEventListener('keyup',e=>keys.delete(e.code));
-if(navigator.xr){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{$('bvr').disabled=!ok;$('vrnote').textContent=ok?'Headset gevonden.':'Geen VR-headset gevonden. Speel op desktop, of open deze pagina in de Quest-browser.'}).catch(()=>{$('vrnote').textContent='WebXR is niet beschikbaar in dit venster.'})}
-else $('vrnote').textContent='Deze browser heeft geen WebXR. Open de pagina in de Quest-browser voor VR.';
+if(navigator.xr){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{$('bvr').disabled=!ok;$('vrnote').textContent=ok?'Headset found.':'No VR headset found. Play on desktop, or open this page in the Quest browser.'}).catch(()=>{$('vrnote').textContent='WebXR is not available in this window.'})}
+else $('vrnote').textContent='This browser has no WebXR. Open the page in the Quest browser for VR.';
 $('bvr').onclick=async()=>{initAudio();AC&&AC.resume();try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});await renderer.xr.setSession(s);desk=false;$('start').style.display='none';
-  s.addEventListener('end',()=>{$('start').style.display='grid'})}catch(e){$('vrnote').textContent='VR starten lukte niet: '+e.message}};
+  s.addEventListener('end',()=>{$('start').style.display='grid'})}catch(e){$('vrnote').textContent='Could not start VR: '+e.message}};
 $('bdesk').onclick=()=>{initAudio();AC&&AC.resume();desk=true;$('start').style.display='none';$('hud').style.display='block';cvs.requestPointerLock?.()};
-window.__dbg={G,set:o=>Object.assign(F,o),look:(p,y)=>{pitch=p;yaw=y},goal:i=>{gi=i;G.forEach((g,k)=>g.beam.visible=k===i)}};
+window.__dbg={G,pc:()=>ic.toDataURL(),set:o=>Object.assign(F,o),look:(p,y)=>{pitch=p;yaw=y},goal:i=>{gi=i;G.forEach((g,k)=>g.beam.visible=k===i)}};
 
 /* ---------- loop ---------- */
 let last=performance.now(),pT=0,O=new V3(),D=new V3();
@@ -319,7 +337,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
       if(edge(1))tryGrab(s);if(!pr(1)&&s.held)release(s);if(s.held)holdUpdate(s,dt);
       const ax=gp.axes.length>=4?gp.axes[2]:0,ay=gp.axes.length>=4?gp.axes[3]:0;
       if(s.src.handedness==='right'){if(Math.abs(ax)>0.15)stickYaw=-ax;if(Math.abs(ay)>0.15)stickClimb=-ay}
-      else{if(Math.abs(ay)>0.15&&!LT.held)LT.th=clamp(LT.th-ay*dt*0.6,-0.75,0.75);
+      else{if(Math.abs(ay)<0.15)s.nArm=true;if(Math.abs(ay)>0.15&&!LT.held&&s.nArm!==false){const o=LT.th,n=clamp(o-ay*dt*0.6,-0.75,0.75);if(o!==0&&Math.sign(n)!==Math.sign(o)){LT.th=0;s.nArm=false;pulse(s,0.6,40);clickRudder()}else LT.th=n}
         if(Math.abs(ax)<0.3)s.turnArmed=true;else if(s.turnArmed&&Math.abs(ax)>0.75){s.turnArmed=false;const a=ax>0?-Math.PI/6:Math.PI/6;camera.getWorldPosition(tmp);Z.worldToLocal(tmp);tmp.y=0;rig.position.sub(tmp).applyAxisAngle(UP,a).add(tmp);rig.rotation.y+=a}}
       if(edge(5)||edge(4))horn();
       // teleport over the deck
@@ -331,7 +349,8 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
       s.prev=b.map(x=>x.pressed)}}
   else if(desk){camera.rotation.set(pitch,yaw,0);
     if(keys.has('KeyA'))F.wheel=Math.min(F.wheel+dt*2.2,Math.PI*2.5);if(keys.has('KeyD'))F.wheel=Math.max(F.wheel-dt*2.2,-Math.PI*2.5);
-    if(keys.has('KeyW'))LT.th=Math.min(LT.th+dt*0.4,0.75);if(keys.has('KeyS'))LT.th=Math.max(LT.th-dt*0.4,-0.75);
+    if(!keys.has('KeyW')&&!keys.has('KeyS'))dArm=true;{const o=LT.th;let n=o;if(dArm&&keys.has('KeyW'))n=Math.min(o+dt*0.4,0.75);if(dArm&&keys.has('KeyS'))n=Math.max(o-dt*0.4,-0.75);
+      if(o!==0&&Math.sign(n)!==Math.sign(o)){n=0;dArm=false;clickRudder()}LT.th=n}
     stickClimb=keys.has('KeyR')?1:keys.has('KeyF')?-1:null}
   if(stickYaw)F.wheel=clamp(F.wheel+stickYaw*dt*2.5,-Math.PI*2.5,Math.PI*2.5);
   if(!LA.held)LA.th*=Math.exp(-dt*3);if(stickClimb!==null&&!LA.held)LA.th=-stickClimb*0.75;
@@ -343,14 +362,14 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
   F.x+=-Math.sin(F.yaw)*F.spd*dt;F.z+=-Math.cos(F.yaw)*F.spd*dt;
   const gr=Math.max(H(F.x,F.z),WL),canopy=gr+(gr>WL+1&&gr<300?20:4),minY=canopy+3;F.low=clamp(1-(F.y-canopy)/14,0,1);
   if(F.y<minY){F.y+=(minY-F.y)*(1-Math.exp(-dt*3));F.vs=Math.max(F.vs,0);F.spd*=Math.exp(-dt*0.6)}
-  F.y=Math.min(F.y,760);const e=Math.max(Math.abs(F.x),Math.abs(F.z));if(e>1050){F.x*=1050/e;F.z*=1050/e;if(msgT<=0)say('Einde van de kaart','keer om')}
+  F.y=Math.min(F.y,760);const e=Math.max(Math.abs(F.x),Math.abs(F.z));if(e>1050){F.x*=1050/e;F.z*=1050/e;if(msgT<=0)say('Edge of the map','turn back')}
   Z.position.set(F.x,F.y,F.z);Z.rotation.y=F.yaw;
-  wheel.rotation.z=F.wheel;for(const r of window.__rud)r.rotation.y+=(-clamp(F.wheel/(Math.PI*2),-1,1)*0.6-r.rotation.y)*Math.min(1,dt*3);LT.p.rotation.x=-LT.th;LA.p.rotation.x=-LA.th;for(const p of props)p.rotation.z+=dt*(2+Math.abs(F.thr)*16)*Math.sign(F.thr||1);
+  wheel.rotation.z=F.wheel;LT.k.material.color.setHex(LT.th===0?0xf2e6cc:0x2a8a4a);for(const r of window.__rud)r.rotation.y+=(-clamp(F.wheel/(Math.PI*2),-1,1)*0.6-r.rotation.y)*Math.min(1,dt*3);LT.p.rotation.x=-LT.th;LA.p.rotation.x=-LA.th;for(const p of props)p.rotation.z+=dt*(2+Math.abs(F.thr)*16)*Math.sign(F.thr||1);
   // goals
   if(gi<G.length){const g=G[gi],dh=Math.hypot(g.x-F.x,g.z-F.z),dy=F.y-g.top;g.lamp.material.color.setHSL(0.09,1,0.5+0.3*Math.sin(U.uT.value*4));
     if(dh<18&&dy>-6&&dy<8&&Math.abs(F.spd)<2.5){moorT+=dt;if(moorT>=2.5){chime();try{for(const s of ctrls)pulse(s,0.8,200)}catch(e){}
         const mm=Math.floor(legT/60),ss=String(Math.floor(legT%60)).padStart(2,'0');
-        say(gi===G.length-1?'De Top':'Aangemeerd: '+g.name,gi===G.length-1?'omdat hij er staat · vrije vlucht':`in ${mm}:${ss} · volgende: ${G[gi+1].name}`,8);
+        say(gi===G.length-1?'The Summit':'Moored: '+g.name,gi===G.length-1?'because it is there · free flight':`in ${mm}:${ss} · next: ${G[gi+1].name}`,8);
         g.beam.visible=false;gi++;legT=0;moorT=0;if(gi<G.length)G[gi].beam.visible=true}}
     else moorT=Math.max(0,moorT-dt*2)}
   // sound
