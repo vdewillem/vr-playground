@@ -490,6 +490,10 @@ function initAudio(){if(AC)return;try{AC=new (window.AudioContext||window.webkit
   {const f=filt('lowpass',220);A.eng=gain(0.02);A.e1=AC.createOscillator();A.e2=AC.createOscillator();A.e1.type=A.e2.type='sawtooth';A.e1.frequency.value=42;A.e2.frequency.value=43.3;
    A.e1.connect(f);A.e2.connect(f);f.connect(A.eng);A.eng.connect(M);A.e1.start();A.e2.start()}
   {const n=noise(),f=filt('highpass',2200);A.leaf=gain(0);n.connect(f);f.connect(A.leaf);A.leaf.connect(M)}
+  {const f=filt('lowpass',600);A.horn=gain(0);for(const fq of[98,123.5]){const o=AC.createOscillator();o.type='sawtooth';o.frequency.value=fq;o.connect(f);o.start()}f.connect(A.horn);A.horn.connect(M)}
+  {const n=noise(),f=filt('bandpass',2600,1.2);A.vent=gain(0);n.connect(f);f.connect(A.vent);A.vent.connect(M)}
+  {const n=noise(),f=filt('lowpass',160);A.burn=gain(0);n.connect(f);f.connect(A.burn);A.burn.connect(M);const o=AC.createOscillator();o.type='triangle';o.frequency.value=55;const og=gain(0.35);o.connect(og);og.connect(A.burn);o.start()}
+  {const n=noise(),f=filt('bandpass',1500,0.8);A.scrape=gain(0);A.scrapeF=f;n.connect(f);f.connect(A.scrape);A.scrape.connect(M)}
   A.nb=nb;A.M=M;A.filt=filt;A.gain=gain}
 function env(g,peak,a,d){const t=AC.currentTime;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+a);g.gain.exponentialRampToValueAtTime(0.0001,t+a+d)}
 function tone(type,f0,f1,dur,vol,flt){if(!AC)return;const o=AC.createOscillator(),g=A.gain(0),t=AC.currentTime;o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);
@@ -500,7 +504,7 @@ function sfx(k){if(!AC)return;
   else if(k==='splash'){noiseHit(1400,0.6,0.5,0.2);noiseHit(400,0.8,0.4,0.12)}else if(k==='thud')tone('sine',120,50,0.2,0.2);else if(k==='click')tone('square',900,700,0.025,0.03);
   else if(k==='deny')tone('square',200,140,0.25,0.06,600)}
 function clickRudder(){tone('square',180,170,0.06,0.08)}
-function horn(){if(!AC)return;const f=A.filt('lowpass',600),g=A.gain(0);f.connect(g);g.connect(A.M);for(const fq of[98,123.5]){const o=AC.createOscillator();o.type='sawtooth';o.frequency.value=fq;o.connect(f);o.start();o.stop(AC.currentTime+2.4)}env(g,0.25,0.15,2.1)}
+let hornOn=false;function horn(on){if(!AC||on===hornOn)return;hornOn=on;const t=AC.currentTime;A.horn.gain.cancelScheduledValues(t);A.horn.gain.setTargetAtTime(on?0.25:0,t,on?0.06:0.25)}
 function chime(){if(!AC)return;[[523,0],[659,0.18],[784,0.36],[1046,0.6]].forEach(([fq,d])=>{const o=AC.createOscillator(),g=A.gain(0),t=AC.currentTime+d;o.frequency.value=fq;o.connect(g);g.connect(A.M);
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.12,t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t+1.2);o.start(t);o.stop(t+1.3)})}
 function creak(){if(!AC)return;const o=AC.createOscillator(),f=A.filt('bandpass',rr(500,800),6),g=A.gain(0),t=AC.currentTime;o.type='sawtooth';o.frequency.setValueAtTime(rr(90,120),t);o.frequency.linearRampToValueAtTime(rr(130,170),t+0.8);o.connect(f);f.connect(g);g.connect(A.M);env(g,0.06,0.2,0.8);o.start(t);o.stop(t+1.1)}
@@ -529,7 +533,8 @@ let desk=false,yaw=0,pitch=0,dArm=true,mouseHeld=false;const keys=new Set();cons
 cvs.addEventListener('mousedown',e=>{if(!desk)return;if(document.pointerLockElement!==cvs){cvs.requestPointerLock?.();return}if(e.button===0){if(board.visible&&boardHover>=0)buy(boardHover);else mouseHeld=true}});
 addEventListener('mouseup',e=>{if(e.button===0)mouseHeld=false});
 addEventListener('mousemove',e=>{if(document.pointerLockElement!==cvs)return;yaw-=e.movementX*0.0022;pitch=clamp(pitch-e.movementY*0.0022,-1.4,1.4)});
-addEventListener('keydown',e=>{keys.add(e.code);if(!desk)return;if(e.code==='KeyH')horn();if(e.code==='KeyC'){F.wheel=0;clickRudder()}
+addEventListener('keyup',e=>{if(e.code==='KeyH')horn(false)});
+addEventListener('keydown',e=>{keys.add(e.code);if(!desk)return;if(e.code==='KeyH')horn(true);if(e.code==='KeyC'){F.wheel=0;clickRudder()}
   const n=['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);if(n>=0)buy(n)});addEventListener('keyup',e=>keys.delete(e.code));
 if(navigator.xr){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{$('bvr').disabled=!ok;$('vrnote').textContent=ok?'Headset found.':'No VR headset found. Play on desktop, or open this page in the Quest browser.'}).catch(()=>{$('vrnote').textContent='WebXR is not available in this window.'})}
 else $('vrnote').textContent='This browser has no WebXR. Open the page in the Quest browser for VR.';
@@ -558,6 +563,7 @@ let last=performance.now(),pT=0,oT=0,sT=0;const O=new V3(),D=new V3(),ray=new TH
 renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now;U.uT.value+=dt;
   const xr=renderer.xr.isPresenting;
   if(xr){const vc=renderer.xr.getCamera().cameras[0];U.uH.value=vc&&vc.viewport.w>0?vc.viewport.w:1700}else U.uH.value=cvs.height;
+  let hornHeld=false;
   let stickYaw=0,stickClimb=null,hookHeld=false,haveHand=false;boardHover=-1;
   if(xr){for(const s of ctrls){if(!s.src||!s.src.gamepad)continue;const gp=s.src.gamepad,b=gp.buttons,pr=i=>!!(b[i]&&b[i].pressed),edge=i=>pr(i)&&!s.prev[i];
       if(edge(1))tryGrab(s);if(!pr(1)&&s.held)release(s);if(s.held)holdUpdate(s,dt);
@@ -571,10 +577,10 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
         if(Math.abs(ax)<0.3)s.turnArmed=true;else if(s.turnArmed&&Math.abs(ax)>0.75){s.turnArmed=false;const a=ax>0?-Math.PI/6:Math.PI/6;camera.getWorldPosition(tmp);Z.worldToLocal(tmp);tmp.y=0;rig.position.sub(tmp).applyAxisAngle(UP,a).add(tmp);rig.rotation.y+=a}
         const held=pr(0);
         if(held){const o=Z.worldToLocal(O.clone()),d=D.clone().transformDirection(new THREE.Matrix4().copy(Z.matrixWorld).invert());s.tgt=null;
-          if(d.y<-0.05){const t=-o.y/d.y,p=o.addScaledVector(d,t);if(Math.abs(p.x)<2.3&&p.z>-3.3&&p.z<4.0&&!(Math.abs(p.x)<1.05&&p.z>-0.05&&p.z<2.05))s.tgt=p}
+          if(d.y<-0.05){const t=-o.y/d.y,p=o.addScaledVector(d,t);if(Math.abs(p.x)<2.3&&p.z>-3.62&&p.z<4.0&&!(Math.abs(p.x)<1.05&&p.z>-0.05&&p.z<2.05))s.tgt=p}
           s.line.visible=true;s.line.scale.z=s.tgt?O.distanceTo(Z.localToWorld(s.tgt.clone())):3;s.ring.visible=!!s.tgt;if(s.tgt)s.ring.position.copy(s.tgt).setY(0.02)}
         else{if(s.prev[0]&&s.tgt){camera.getWorldPosition(tmp);Z.worldToLocal(tmp);rig.position.x+=s.tgt.x-tmp.x;rig.position.z+=s.tgt.z-tmp.z}s.tgt=null;s.line.visible=false;s.ring.visible=false}}
-      if(edge(5)||(right&&edge(4)))horn();
+      if(right)hornHeld=hornHeld||pr(5)||pr(4);else hornHeld=hornHeld||pr(5);
       if(!right)notes.button(pr(4),s.src);
       s.prev=b.map(x=>x.pressed)}}
   else if(desk){camera.rotation.set(pitch,yaw,0);
@@ -585,6 +591,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
     camera.getWorldPosition(hand);camera.getWorldDirection(hdir);
     if(board.visible){ray.set(hand,hdir);const h=ray.intersectObject(board)[0];if(h&&(1-h.uv.y)*560>=70)boardHover=clamp(Math.floor(((1-h.uv.y)*560-70)/120),0,3)}
     hand.addScaledVector(hdir,0.4).add(tmp.set(0,-0.35,0));hookHeld=mouseHeld;haveHand=true}
+  if(xr)horn(hornHeld);
   if(stickYaw)F.wheel=clamp(F.wheel+stickYaw*dt*2.5,-Math.PI*2.5,Math.PI*2.5);
   if(!LA.held)LA.th*=Math.exp(-dt*3);if(stickClimb!==null&&!LA.held)LA.th=-stickClimb*0.75;
   // supplies: the engine burns wood, the crew drinks and eats
@@ -601,7 +608,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
   const [wx,wz]=windAt(F.x,F.y,F.z);F.wx+=(wx-F.wx)*(1-Math.exp(-dt/3));F.wz+=(wz-F.wz)*(1-Math.exp(-dt/3));
   const vx=-Math.sin(F.yaw)*F.spd+F.wx,vz=-Math.cos(F.yaw)*F.spd+F.wz;F.x+=vx*dt;F.z+=vz*dt;F.gs=Math.hypot(vx,vz);shipVel.set(vx,F.vs,vz);
   const gr=Math.max(H(F.x,F.z),WL),canopy=gr+(gr>WL+1&&gr<300&&desertF(F.x)<0.5?20:4),minY=canopy+3;F.low=clamp(1-(F.y-canopy)/14,0,1);
-  if(F.y<minY){F.y+=(minY-F.y)*(1-Math.exp(-dt*3));F.vs=Math.max(F.vs,0);F.spd*=Math.exp(-dt*0.6)}
+  F.scr=Math.max(0,(F.scr||0)-dt*2);if(F.y<minY){F.scr=Math.min(1,F.scr+dt*4+(minY-F.y)*0.3);F.y+=(minY-F.y)*(1-Math.exp(-dt*3));F.vs=Math.max(F.vs,0);F.spd*=Math.exp(-dt*0.6);if(R()<dt*2)creak();if(R()<dt*3)hapt(0.25,30)}
   const e=Math.max(Math.abs(F.x),Math.abs(F.z));if(e>HALF-300){F.x*=(HALF-300)/e;F.z*=(HALF-300)/e;if(msgT<=0)say('Edge of the map','turn back')}
   Z.position.set(F.x,F.y,F.z);Z.rotation.y=F.yaw;Z.updateMatrixWorld();
   wheel.rotation.z=F.wheel;LT.k.material.color.setHex(LT.th===0?0xf2e6cc:0x2a8a4a);for(const r of window.__rud)r.rotation.y+=(-clamp(F.wheel/(Math.PI*2),-1,1)*0.6-r.rotation.y)*Math.min(1,dt*3);
@@ -623,6 +630,8 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
   if(AC){const t=AC.currentTime;A.wind.gain.setTargetAtTime(0.03+Math.abs(F.spd)*0.01+F.low*0.03+wm*0.008,t,0.3);A.windF.frequency.setTargetAtTime(300+Math.abs(F.spd)*30+wm*15,t,0.3);
     A.howl.gain.setTargetAtTime(sm(6,18,wm)*0.06,t,0.5);A.howlF.frequency.setTargetAtTime(700+wm*25+Math.sin(U.uT.value*0.7)*120,t,0.3);
     A.eng.gain.setTargetAtTime(0.015+Math.abs(F.thr)*0.06,t,0.4);A.e1.frequency.setTargetAtTime(40+Math.abs(F.thr)*22*(G.up.engine?1.3:1),t,0.6);A.e2.frequency.setTargetAtTime(41.4+Math.abs(F.thr)*23*(G.up.engine?1.3:1),t,0.6);
+    A.vent.gain.setTargetAtTime(sm(0.2,4,-F.vs)*0.05,t,0.15);A.burn.gain.setTargetAtTime(sm(0.2,4,F.vs)*0.18,t,0.2);
+    A.scrape.gain.setTargetAtTime(F.scr*0.16*(0.5+Math.min(1,F.gs/6)),t,0.08);A.scrapeF.frequency.setTargetAtTime(900+Math.random()*1800,t,0.05);
     A.leaf.gain.setTargetAtTime(F.low*F.low*0.05*(0.4+Math.min(1,Math.abs(F.spd)/5)),t,0.2);
     if(R()<dt*F.low*0.8)chirp();if(R()<dt*0.06+Math.abs(F.yr)*dt*1.2+wm*dt*0.01)creak()}
   pT+=dt;if(pT>0.2){pT=0;drawPanel();if(board.visible)drawBoard()}
