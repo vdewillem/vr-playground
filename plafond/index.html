@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Plafondsferen</title>
-<meta name="claude:search" content="Plafondsferen is een sfeerpagina voor een beamer die op het slaapkamerplafond schijnt. Je kiest uit zes realistisch ogende, traag bewegende beelden over het volledige scherm: houtvuur, zonlicht onder water, avondwolken, noorderlicht, melkweg en een kleurrijke ruimtenevel, met een levendige en een nachtstand, helderheid, slaaptimer en zacht geluid. Een ambient screensaver of slaapprojectie, bedienbaar met pijltjestoetsen of een tv-afstandsbediening.">
+<meta name="claude:search" content="Plafondsferen is een sfeerpagina voor een beamer die op het slaapkamerplafond schijnt. Je kiest uit zes naadloze videolussen over het volledige scherm: houtvuur, zonlicht onder water, avondwolken, noorderlicht, melkweg en een kleurrijke ruimtenevel, met een levendige en een nachtstand, helderheid, slaaptimer en zacht geluid. Een lichte ambient screensaver of slaapprojectie die ook op een zwakke tv-browser draait, bedienbaar met pijltjestoetsen of een afstandsbediening.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{
-  /* Eén donkere wereld: het beeld vult alles, de bediening zweeft er gedimd amber overheen en verdwijnt vanzelf. */
+  /* Eén donkere wereld: de video vult alles, de bediening zweeft er gedimd amber overheen en verdwijnt vanzelf. */
   --bg:#000; --ink:#e2c79f; --dim:#a08a6c; --panel:rgba(12,9,6,.8); --line:#3b2f21; --accent:#e39a4a;
   --display:"Instrument Serif",Georgia,serif; --body:"Figtree",system-ui,sans-serif;
   color-scheme:dark;
@@ -22,10 +22,12 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family
 <body>
 
 <style>
-#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:#000}
+#v{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;opacity:0;transition:opacity 1.2s linear}
+#warm{position:fixed;inset:0;background:#c96f2a;mix-blend-mode:multiply;opacity:0;transition:opacity 1.5s linear;pointer-events:none}
 body.idle{cursor:none}
 </style>
-<canvas id="c" aria-label="Bewegend sfeerbeeld"></canvas>
+<video id="v" muted loop playsinline preload="auto" aria-label="Bewegend sfeerbeeld"></video>
+<div id="warm"></div>
 
 <style>
 #ui{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:20px;pointer-events:none;transition:opacity .8s}
@@ -43,6 +45,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#1a0f04}
 .lab{color:var(--dim);font-size:13px;margin-right:2px}
 #keys{color:var(--dim);font-size:13px;margin:0}
+#keys a{color:var(--ink)}
 #bval{min-width:3.2em;text-align:center;font-variant-numeric:tabular-nums}
 </style>
 <div id="ui">
@@ -64,202 +67,47 @@ button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);
       <button id="rot" aria-pressed="false">Wisselen: uit</button>
       <button id="fs">Volledig scherm</button>
     </div>
-    <p id="keys">← → andere sfeer · ↑ ↓ helderheid · N wisselt levendig en nacht · OK of Enter toont dit menu · het menu verdwijnt vanzelf</p>
+    <p id="keys">← → andere sfeer · ↑ ↓ helderheid · N wisselt levendig en nacht · OK of Enter toont dit menu. Dit zijn videolussen; de <a href="live/index.html">live berekende versie</a> is zwaarder.</p>
   </div>
 </div>
 
 <script>
 (function(){
-const cv=document.getElementById('c');
-const gl=cv.getContext('webgl',{antialias:false,alpha:false,powerPreference:'low-power'})||cv.getContext('experimental-webgl');
-const $=id=>document.getElementById(id);
-
-/* ---------- gedeelde shadercode ---------- */
-const HEAD=`
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-precision highp float;
-#else
-precision mediump float;
-#endif
-uniform vec2 R;uniform float T;uniform float V;
-float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-vec2 h22(vec2 p){float n=h21(p);return vec2(n,h21(p+n+7.7));}
-float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
- return mix(mix(h21(i),h21(i+vec2(1.,0.)),f.x),mix(h21(i+vec2(0.,1.)),h21(i+vec2(1.,1.)),f.x),f.y);}
-const mat2 M=mat2(1.6,1.2,-1.2,1.6);
-float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*vn(p);p=M*p+vec2(3.1,1.7);a*=.5;}return s;}
-float fbm3(vec2 p){float a=.5,s=0.;for(int i=0;i<3;i++){s+=a*vn(p);p=M*p+vec2(3.1,1.7);a*=.5;}return s;}
-vec3 stars(vec2 p,float t){vec3 c=vec3(0.);for(int i=0;i<3;i++){float fi=float(i);vec2 g=p*(18.+fi*22.)+fi*31.;vec2 id=floor(g);
- vec2 o=h22(id)-.5;float h=h21(id+9.);vec2 d=fract(g)-.5-o*.7;
- float b=exp(-dot(d,d)*(230.+fi*160.))*step(.72,h)*(h-.72)/.28;b*=.7+.3*sin(t*(1.+h*3.)+h*40.);
- c+=b*mix(vec3(1.,.85,.7),vec3(.75,.85,1.),h21(id+2.))*(1.7-fi*.4);}return c;}
-`;
-const TAIL=`
-void main(){vec2 uv=gl_FragCoord.xy/R;vec2 p=(gl_FragCoord.xy-.5*R)/R.y;
- vec3 c=max(scene(uv,p),0.);c=1.-exp(-c*1.5);
- float l=dot(c,vec3(.3,.59,.11));vec3 night=mix(vec3(l),c,.85)*vec3(.55,.44,.34);
- c=mix(night,c,V);
- c+=(h21(gl_FragCoord.xy+fract(T)*61.)-.5)/170.;
- gl_FragColor=vec4(c,1.);}
-`;
-
-/* ---------- de sferen ---------- */
+const v=document.getElementById('v'),warm=document.getElementById('warm'),$=id=>document.getElementById(id);
 const scenes=[
-{id:'houtvuur',name:'Houtvuur',hz:900,crackle:true,hint:'Een open haard met knetterende blokken, gloeiende kolen en opstijgende vonken.',fs:`
-float cap(vec2 p,vec2 a,vec2 b,float r){vec2 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h)-r;}
-vec3 logc(vec2 q,float t,float seed){float bark=fbm(q*vec2(9.,38.)+seed);
- vec3 c=vec3(.05,.024,.012)*(.4+1.3*bark)+vec3(.5,.14,.03)*smoothstep(.02,.2,q.y)*.5;
- float e=smoothstep(.5,.68,fbm(q*vec2(15.,24.)+seed*3.));
- float pu=.5+.5*sin(t*1.3+fbm3(q*6.+seed)*9.);
- return c+vec3(2.4,.55,.07)*e*(.35+.65*pu);}
-vec3 scene(vec2 uv,vec2 p){float t=T;vec2 q=vec2(p.x,uv.y);
- float fl=.7+.3*fbm3(vec2(t*1.7,3.))+.12*sin(t*9.)*fbm3(vec2(t*3.,8.));
- vec3 col=vec3(.2,.065,.016)*fl*exp(-length(vec2(q.x*.75,q.y-.12))*1.9);
- col*=.55+.9*fbm(q*vec2(5.,11.));
- /* kolenbed */
- float bed=smoothstep(.09,0.,q.y)*smoothstep(.75,.2,abs(q.x));
- float bn=smoothstep(.4,.78,fbm(q*vec2(17.,30.)+vec2(0.,t*.03)));
- col+=vec3(1.9,.42,.05)*bn*bed*(.55+.45*sin(t*1.1+fbm3(q*8.)*10.));
- /* blokken */
- float d1=cap(q,vec2(-.44,.065),vec2(.40,.115),.055);
- float d2=cap(q,vec2(-.30,.150),vec2(.46,.055),.048);
- float d3=cap(q,vec2(-.16,.19),vec2(.2,.2),.04);
- col=mix(col,logc(q,t,1.),smoothstep(.004,-.004,d3));
- col=mix(col,logc(q,t,5.),smoothstep(.004,-.004,d1));
- col=mix(col,logc(q,t,9.),smoothstep(.004,-.004,d2));
- /* vlammen */
- float y=q.y-.13;
- float warp=fbm(vec2(q.x*2.2,y*2.-t*1.2));
- float n=fbm(vec2(q.x*3.4+warp*1.3,y*2.6-t*2.1));
- float n2=fbm(vec2(q.x*8.+warp*2.,y*5.5-t*3.3));
- float lean=(fbm3(vec2(y*1.5-t*.6,t*.25))-.5)*.4*max(y,0.);
- float wd=.5*(1.-clamp(y,0.,1.)*.5);
- float xs=(q.x+lean)/wd;
- float v=(1.-xs*xs)*1.1-y*1.5+(n-.5)*1.6*(.3+y*1.3)+(n2-.5)*.55;
- v*=smoothstep(-.08,.03,y);v=clamp(v,0.,1.);
- col+=(vec3(1.9,.5,.07)*pow(v,1.7)+vec3(1.7,1.15,.35)*pow(v,4.)+vec3(.9,.95,1.)*pow(v,11.)*.5)*1.6;
- /* vonken */
- for(int i=0;i<10;i++){float fi=float(i);float s=h21(vec2(fi,1.3));float ph=t*(.12+.1*s)+s*7.;float life=fract(ph);
-  float k=h21(vec2(fi,floor(ph)));
-  vec2 sp=vec2((k-.5)*.45+sin(life*7.+fi)*.05*life+(s-.5)*.5*life,.16+life*(.6+.5*k));
-  float d=length(q-sp);col+=vec3(2.2,.85,.2)*exp(-d*d*12000.)*(1.-life)*1.6;}
- return col;}`},
-
-{id:'onderwater',name:'Onder water',hz:170,hint:'Je drijft net onder het oppervlak van een lagune. Zonlicht breekt in de golven boven je.',fs:`
-float wor(vec2 p,float t){vec2 i=floor(p),f=fract(p);float a=8.,b=8.;
- for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(float(x),float(y));vec2 o=h22(i+g);o=.5+.4*sin(t+6.283*o);
-  float d=length(g+o-f);if(d<a){b=a;a=d;}else if(d<b){b=d;}}return b-a;}
-float caus(vec2 p,float t){p+=(vec2(fbm3(p*.7+t*.05),fbm3(p*.7-t*.04+5.))-.5)*1.3;
- float c1=wor(p,t*.7),c2=wor(p*1.7+3.,t*.9);
- return pow(1.-smoothstep(0.,.45,c1),3.)+.6*pow(1.-smoothstep(0.,.45,c2),3.);}
-vec3 scene(vec2 uv,vec2 p){float t=T;vec2 sun=vec2(.14,.08);
- vec2 w=vec2(fbm(p*2.5+vec2(t*.12,0.)),fbm(p*2.5+vec2(4.,t*.1)))-.5;
- vec2 ps=p+w*.14;float r=length(ps-sun);
- float win=smoothstep(.66,.5,r+(fbm3(ps*6.+t*.2)-.5)*.1);
- vec3 col=mix(vec3(0.,.07,.17),vec3(.02,.4,.52),exp(-r*1.5));
- col=mix(col,vec3(.4,.82,.92),win*.7);
- col+=vec3(1.5,1.4,1.1)*exp(-r*r*45.)*win+vec3(.4,.65,.55)*exp(-r*5.)*.5;
- float c=caus(ps*5.,t);
- col+=vec3(.45,.9,.9)*c*(.22+.9*exp(-r*2.4));
- vec2 dr=normalize(p-sun+1e-4);
- float rays=fbm(dr*2.6+vec2(t*.07,0.))*fbm(dr*6.5-vec2(0.,t*.1));
- col+=vec3(.5,.95,.85)*pow(rays,1.4)*2.4*exp(-r*1.3)*smoothstep(0.,.3,r);
- vec2 g=p*13.+vec2(t*.12,t*.2);vec2 id=floor(g);vec2 dd=fract(g)-.5-(h22(id)-.5)*.6;
- col+=vec3(.6,.9,.9)*exp(-dot(dd,dd)*500.)*step(.62,h21(id+3.))*.45;
- return col;}`},
-
-{id:'avondwolken',name:'Avondwolken',hz:260,hint:'Op je rug in het gras bij zonsondergang. Wolken drijven voorbij en kleuren goud en roze.',fs:`
-float cl(vec2 p,float t,float s){return fbm(p*s+vec2(t*.02,t*.008))*.65+fbm(p*s*2.7-vec2(t*.03,0.))*.35;}
-vec3 scene(vec2 uv,vec2 p){float t=T;vec2 sd=normalize(vec2(-.8,-.5));float g=dot(p,sd)+.5;
- vec3 sky=mix(vec3(.08,.14,.42),vec3(.34,.3,.62),smoothstep(-.3,.45,g));
- sky=mix(sky,vec3(1.,.48,.3),smoothstep(.3,1.,g));
- sky=mix(sky,vec3(1.3,.9,.42),smoothstep(.8,1.35,g));
- vec3 col=sky;
- for(int i=0;i<2;i++){float fi=float(i);float s=1.3+fi*.9;vec2 q=p+fi*7.3;float tt=t*(1.+fi*.6);
-  float d=cl(q,tt,s),d2=cl(q+sd*.07,tt,s);
-  float cov=smoothstep(.44,.72,d);float lit=clamp((d-d2)*7.+.5,0.,1.);
-  vec3 shade=mix(vec3(.2,.17,.36),vec3(.5,.3,.45),clamp(g,0.,1.));
-  vec3 lightc=mix(vec3(1.,.72,.72),vec3(1.6,.85,.4),smoothstep(.1,1.,g));
-  col=mix(col,mix(shade,lightc,lit),cov*(.9-fi*.15));}
- return col*.85;}`},
-
-{id:'noorderlicht',name:'Noorderlicht',hz:200,hint:'Gordijnen van groen en paars licht golven door een heldere poolnacht.',fs:`
-vec3 scene(vec2 uv,vec2 p){float t=T;
- vec3 col=mix(vec3(.01,.02,.06),vec3(.02,.05,.11),uv.y)+stars(p,t)*.9;
- for(int i=0;i<4;i++){float fi=float(i);float x=p.x*1.1+fi*3.7;
-  float base=-.42+.17*fi+(fbm(vec2(x*.9+t*.03,fi*5.+t*.02))-.5)*.45;
-  float d=p.y-base;
-  float ray=(.25+1.5*pow(fbm3(vec2(x*2.6+t*.02,t*.06+fi*2.)),1.6))*(.5+.9*vn(vec2(x*46.+fbm3(vec2(x*3.,t*.1+fi))*5.,t*.25+fi)))*.9;
-  float up=smoothstep(-.02,.06,d)*exp(-max(d,0.)*(4.3-fi*.5));
-  float amp=.45+.55*fbm3(vec2(x*.6-t*.05,fi+t*.03));
-  vec3 a=mix(vec3(.1,1.,.45),vec3(.6,.2,.95),smoothstep(.06,.45,d));
-  col+=a*up*ray*amp*(1.-fi*.12);}
- return col;}`},
-
-{id:'melkweg',name:'Melkweg',hz:150,hint:'Een heldere nacht ver van alle lampen. De sterren draaien heel traag, soms valt er een.',fs:`
-vec3 scene(vec2 uv,vec2 p){float t=T;float a=t*.004;mat2 rot=mat2(cos(a),sin(a),-sin(a),cos(a));vec2 q=rot*p;
- vec3 col=vec3(.012,.018,.04);
- vec2 b=mat2(.86,.5,-.5,.86)*q;float band=exp(-b.y*b.y*9.);
- float cloud=fbm(b*vec2(2.,4.)+3.)*fbm(b*5.+10.)*2.4;
- float dust=smoothstep(.35,.7,fbm(b*vec2(3.,7.)+20.+fbm(b*4.)*.8))*exp(-b.y*b.y*40.);
- vec3 mw=mix(vec3(.35,.42,.75),vec3(1.1,.85,.6),exp(-dot(b,b)*3.))*band*cloud;
- col+=mw*(1.-dust*.85);
- col+=stars(q,t)*(1.+band*1.5)*1.3+stars(q*2.3+5.,t)*(.25+band)*.8;
- col+=vec3(.02,.05,.04)*(1.-uv.y);
- float n=floor(t/19.),mt=t-n*19.;
- if(mt<.9){vec2 m0=vec2((h21(vec2(n,1.))-.5)*1.3,h21(vec2(n,2.))*.4);vec2 md=normalize(vec2(-.8,-.45));
-  vec2 pm=p-m0-md*clamp(mt/.7,0.,1.)*.4;float al=dot(pm,-md);float pe=length(pm+md*al);
-  col+=vec3(1.,.95,.85)*exp(-pe*pe*40000.)*smoothstep(.2,0.,al)*step(0.,al)*(1.-mt/.9)*1.6;}
- return col;}`},
-
-{id:'nevel',name:'Nevel',hz:130,hint:'Een gaswolk diep in de ruimte, in magenta, turkoois en goud. Het kleurrijkste beeld van de reeks.',fs:`
-vec3 scene(vec2 uv,vec2 p){float t=T*.02;vec2 q=p*1.3;
- vec2 w=vec2(fbm(q*1.2+vec2(t,0.)),fbm(q*1.2+vec2(5.2,-t)));
- vec2 w2=vec2(fbm(q*2.+w*2.+vec2(1.7,9.2)+t*.5),fbm(q*2.+w*2.+vec2(8.3,2.8)-t*.4));
- float f=fbm(q*1.5+w2*2.2);
- vec3 col=vec3(.01,.01,.03);
- col+=vec3(.95,.15,.45)*pow(f,2.5)*3.;
- col+=vec3(.1,.6,.95)*pow(w2.x,3.)*1.9;
- col+=vec3(1.,.6,.2)*pow(w2.y*f,2.)*3.;
- float dust=smoothstep(.4,.7,fbm(q*3.+w*3.+30.));col*=1.-dust*.6;
- col+=stars(p,T)*1.3+stars(p*2.1+4.,T)*.5;
- return col;}`}
+ {id:'houtvuur',name:'Houtvuur',hz:900,crackle:true,hint:'Een open haard met knetterende blokken, gloeiende kolen en opstijgende vonken.'},
+ {id:'onderwater',name:'Onder water',hz:170,hint:'Je drijft net onder het oppervlak van een lagune. Zonlicht breekt in de golven boven je.'},
+ {id:'avondwolken',name:'Avondwolken',hz:260,hint:'Op je rug in het gras bij zonsondergang. Wolken drijven voorbij en kleuren goud en roze.'},
+ {id:'noorderlicht',name:'Noorderlicht',hz:200,hint:'Gordijnen van groen en paars licht golven door een heldere poolnacht.'},
+ {id:'melkweg',name:'Melkweg',hz:150,hint:'Een heldere nacht ver van alle lampen, met de sterrenband recht boven je.'},
+ {id:'nevel',name:'Nevel',hz:130,hint:'Een gaswolk diep in de ruimte, in magenta, turkoois en goud. Het kleurrijkste beeld van de reeks.'}
 ];
-
-/* ---------- WebGL ---------- */
-let ok=!!gl,buf=null;
-function prog(s){if(s.pr!==undefined)return s.pr;s.pr=null;
-  const mk=(type,src)=>{const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
-    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){console.error(s.id,gl.getShaderInfoLog(sh));return null}return sh};
-  const v=mk(gl.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'),f=mk(gl.FRAGMENT_SHADER,HEAD+s.fs+TAIL);
-  if(!v||!f)return null;const p=gl.createProgram();gl.attachShader(p,v);gl.attachShader(p,f);gl.bindAttribLocation(p,0,'a');gl.linkProgram(p);
-  if(!gl.getProgramParameter(p,gl.LINK_STATUS)){console.error(s.id,gl.getProgramInfoLog(p));return null}
-  s.u={R:gl.getUniformLocation(p,'R'),T:gl.getUniformLocation(p,'T'),V:gl.getUniformLocation(p,'V')};return s.pr=p}
-if(ok){buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0)}
-
-/* ---------- toestand ---------- */
-let cur=0,pending=null,fade=0,bright=1,vivid=true,vNow=1,asleep=false;
-let sleepMin=0,sleepT=0,rotate=false,rotT=0,qW=768,slow=0,cnt=0;
+let cur=0,bright=1,vivid=true,asleep=false,switching=false,ready=false,failed=false;
+let sleepMin=0,sleepT=0,rotate=false,rotT=0;
 const SLEEP=[0,15,30,60];
-const store={get(k){try{return localStorage.getItem('plafond2.'+k)}catch(e){return null}},set(k,v){try{localStorage.setItem('plafond2.'+k,v)}catch(e){}}};
+const store={get(k){try{return localStorage.getItem('plafond2.'+k)}catch(e){return null}},set(k,val){try{localStorage.setItem('plafond2.'+k,val)}catch(e){}}};
 
-function fit(){const w=Math.max(320,Math.min(qW,Math.round(innerWidth*(window.devicePixelRatio||1))));
-  cv.width=w;cv.height=Math.max(180,Math.round(w*innerHeight/Math.max(1,innerWidth)));if(ok)gl.viewport(0,0,cv.width,cv.height)}
-function label(){const s=scenes[pending===null?cur:pending];$('name').textContent=s.name;
-  $('hint').textContent=ok?s.hint:'Deze browser kan geen WebGL tonen, dus de beelden werken hier niet. Probeer een andere browser.';
-  document.querySelectorAll('#scenes button').forEach((b,i)=>b.setAttribute('aria-pressed',String(scenes[i]===s)));
+function sleepF(){if(!sleepMin)return 1;const d=sleepMin*60,hold=d*.3;return sleepT<hold?1:Math.max(0,1-(sleepT-hold)/(d-hold))}
+function paint(){const sf=sleepF();v.style.opacity=(asleep||switching||!ready)?0:(bright*sf*(vivid?1:.6)).toFixed(3);warm.style.opacity=vivid?0:.55}
+function label(){const s=scenes[cur];$('name').textContent=s.name;
+  $('hint').textContent=failed?'Deze video kon niet geladen of afgespeeld worden. Probeer een andere sfeer of herlaad de pagina.':s.hint;
+  document.querySelectorAll('#scenes button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===cur)));
   $('bval').textContent=Math.round(bright*100)+'%';
   $('style').textContent='Stijl: '+(vivid?'levendig':'nacht');$('style').setAttribute('aria-pressed',String(vivid));
   $('timer').textContent='Slaaptimer: '+(sleepMin?sleepMin+' min':'uit');
   $('snd').textContent='Geluid: '+(aon?'aan':'uit');$('snd').setAttribute('aria-pressed',String(aon));
-  $('rot').textContent='Wisselen: '+(rotate?'om de 8 min':'uit');$('rot').setAttribute('aria-pressed',String(rotate))}
-function go(i,quiet){i=(i+scenes.length)%scenes.length;if(i===cur&&pending===null)return;pending=i;rotT=0;label();store.set('scene',scenes[i].id);
+  $('rot').textContent='Wisselen: '+(rotate?'om de 8 min':'uit');$('rot').setAttribute('aria-pressed',String(rotate));paint()}
+function load(){ready=false;failed=false;v.src=scenes[cur].id+'.mp4';const p=v.play();if(p&&p.catch)p.catch(()=>{})}
+let swT=0;
+function go(i,quiet){i=(i+scenes.length)%scenes.length;if(i===cur)return;cur=i;rotT=0;switching=true;store.set('scene',scenes[i].id);label();
+  clearTimeout(swT);swT=setTimeout(()=>{switching=false;load();paint()},1250);
   if(!quiet){try{if(location.hash!=='#'+scenes[i].id)location.hash=scenes[i].id}catch(e){}}}
-function setBright(v){bright=Math.max(.2,Math.min(1,Math.round(v*10)/10));store.set('bright',bright);label()}
-function setVivid(v){vivid=v;store.set('vivid',v?'1':'0');label()}
+v.addEventListener('playing',()=>{ready=true;paint()});
+v.addEventListener('error',()=>{failed=true;label()});
+function setBright(x){bright=Math.max(.2,Math.min(1,Math.round(x*10)/10));store.set('bright',bright);label()}
+function setVivid(x){vivid=x;store.set('vivid',x?'1':'0');label()}
 
-/* ---------- geluid: zacht geruis per sfeer, geknetter bij het vuur ---------- */
+/* geluid: zacht geruis per sfeer, geknetter bij het vuur */
 let ac=null,ng=null,lp=null,aon=false,pop=null;
 function sound(on){aon=on;if(on){try{if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();
     const n=ac.sampleRate*4,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);let l=0;
@@ -274,30 +122,22 @@ function sound(on){aon=on;if(on){try{if(!ac){ac=new (window.AudioContext||window
 function crackle(vol){const s=ac.createBufferSource(),g2=ac.createGain();s.buffer=pop;s.playbackRate.value=.5+Math.random()*1.3;
   g2.gain.value=vol*(.08+Math.random()*.3);s.connect(g2);g2.connect(ac.destination);s.start()}
 
-/* ---------- lus ---------- */
-let last=0,T=0,shown=-1;
-function frame(now){requestAnimationFrame(frame);const gap=now-last;if(gap<30)return;const dt=Math.min(.1,gap/1000);last=now;T+=dt;
-  let sf=1;
-  if(sleepMin){sleepT+=dt;const d=sleepMin*60,hold=d*.3;sf=sleepT<hold?1:Math.max(0,1-(sleepT-hold)/(d-hold));if(sf<=0){asleep=true;sleepMin=0;label();idle(true)}}
-  if(rotate&&pending===null){rotT+=dt;if(rotT>480)go(cur+1,true)}
-  if(pending!==null){fade-=dt/.9;if(fade<=0){fade=0;cur=pending;pending=null;scenes[cur].t=0;cnt=slow=0}}else fade=Math.min(1,fade+dt/1.6);
-  vNow+=((vivid?1:0)-vNow)*Math.min(1,dt*1.5);
-  const op=asleep?0:bright*fade*sf;
-  if(Math.abs(op-shown)>.004){shown=op;cv.style.opacity=op.toFixed(3)}
-  const s=scenes[cur];
-  if(ac&&ng){const n=ac.currentTime,vol=aon&&!asleep?fade*sf:0;ng.gain.setTargetAtTime(.5*vol*(.7+.3*Math.sin(T*.25)),n,.4);lp.frequency.setTargetAtTime(s.hz,n,.8);
-    if(s.crackle&&vol>.05&&Math.random()<dt*5)crackle(vol)}
-  if(asleep||!ok)return;
-  /* te traag? dan rekent hij op een lagere resolutie verder */
-  if(!window.NOADAPT&&gap<250&&fade>=1){cnt++;if(gap>52)slow++;if(cnt>=45){if(slow>30&&qW>320){qW=Math.max(320,Math.round(qW*.78));fit()}cnt=slow=0}}
-  const p=prog(s);if(!p)return;s.t=(s.t||0)+dt;
-  gl.useProgram(p);gl.uniform2f(s.u.R,cv.width,cv.height);gl.uniform1f(s.u.T,s.t+40);gl.uniform1f(s.u.V,vNow);gl.drawArrays(gl.TRIANGLES,0,3)}
+/* één rustige tik per kwart seconde: timers en geluid, geen tekenwerk */
+let T=0;
+setInterval(()=>{const dt=.25;T+=dt;
+  if(sleepMin){sleepT+=dt;if(sleepF()<=0){asleep=true;sleepMin=0;try{v.pause()}catch(e){}label();idle(true)}else paint()}
+  if(rotate&&!asleep){rotT+=dt;if(rotT>480)go(cur+1,true)}
+  if(ac&&ng){const s=scenes[cur],n=ac.currentTime,vol=aon&&!asleep&&!switching?sleepF():0;
+    ng.gain.setTargetAtTime(.5*vol*(.7+.3*Math.sin(T*.25)),n,.5);lp.frequency.setTargetAtTime(s.hz,n,.8);
+    if(s.crackle&&vol>.05){let k=Math.random()<.6?1:0;if(Math.random()<.25)k++;for(let i=0;i<k;i++)setTimeout(()=>crackle(vol),Math.random()*240)}}
+},250);
 
-/* ---------- menu en bediening ---------- */
+/* menu en bediening */
 let idleTimer=0;
 function idle(now){clearTimeout(idleTimer);if(now){document.body.classList.add('idle');return}
   document.body.classList.remove('idle');idleTimer=setTimeout(()=>document.body.classList.add('idle'),8000)}
-function wake(){if(asleep){asleep=false;sleepT=0;fade=0}idle(false);
+function wake(){if(asleep){asleep=false;sleepT=0;const p=v.play();if(p&&p.catch)p.catch(()=>{});paint()}
+  if(v.paused&&!asleep&&!switching){const p=v.play();if(p&&p.catch)p.catch(()=>{})}idle(false);
   try{if(navigator.wakeLock&&!wake.l){wake.l=1;navigator.wakeLock.request('screen').catch(()=>{wake.l=0})}}catch(e){}}
 
 scenes.forEach((s,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' '+s.name;b.id='sc-'+s.id;b.onclick=()=>go(i);$('scenes').appendChild(b)});
@@ -309,21 +149,20 @@ $('rot').onclick=()=>{rotate=!rotate;rotT=0;label()};
 $('fs').onclick=()=>{try{const d=document;(d.fullscreenElement?d.exitFullscreen():d.documentElement.requestFullscreen()).catch(()=>{})}catch(e){}};
 addEventListener('pointermove',wake);addEventListener('pointerdown',wake);
 addEventListener('keydown',e=>{const was=document.body.classList.contains('idle')||asleep;wake();const k=e.key;
-  if(k==='ArrowRight'){go((pending===null?cur:pending)+1);e.preventDefault()}
-  else if(k==='ArrowLeft'){go((pending===null?cur:pending)-1);e.preventDefault()}
+  if(k==='ArrowRight'){go(cur+1);e.preventDefault()}
+  else if(k==='ArrowLeft'){go(cur-1);e.preventDefault()}
   else if(k==='ArrowUp'){setBright(bright+.1);e.preventDefault()}
   else if(k==='ArrowDown'){setBright(bright-.1);e.preventDefault()}
-  else if(k==='Enter'||k===' '){if(e.target&&e.target.tagName==='BUTTON')return;if(!was)idle(true);e.preventDefault()}
+  else if(k==='Enter'||k===' '){if(e.target&&(e.target.tagName==='BUTTON'||e.target.tagName==='A'))return;if(!was)idle(true);e.preventDefault()}
   else if(k>='1'&&k<='9'&&+k<=scenes.length)go(+k-1)
   else if(k==='n')setVivid(!vivid);else if(k==='s')sound(!aon);else if(k==='t')$('timer').onclick();else if(k==='w')$('rot').onclick();else if(k==='f')$('fs').onclick()});
 function fromHash(){const id=location.hash.replace('#','');return scenes.findIndex(s=>s.id===id)}
 addEventListener('hashchange',()=>{const i=fromHash();if(i>=0)go(i,true)});
-addEventListener('resize',fit);
 
 const b0=parseFloat(store.get('bright'));if(b0>=.2&&b0<=1)bright=b0;
-if(store.get('vivid')==='0'){vivid=false;vNow=0}
+if(store.get('vivid')==='0')vivid=false;
 let i0=fromHash();if(i0<0)i0=scenes.findIndex(s=>s.id===store.get('scene'));if(i0>=0)cur=i0;
-fit();label();idle(false);requestAnimationFrame(frame);
+label();load();idle(false);
 })();
 </script>
 </body>

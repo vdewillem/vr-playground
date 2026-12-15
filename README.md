@@ -10,4 +10,4 @@ Small WebXR experiments, served with GitHub Pages: https://vdewillem.github.io/v
 Add a new experiment as its own folder with an `index.html` and link it from the root `index.html`.
 - `sfeer/` — SFEER, an atmosphere sampler with nine portal worlds (raymarching, splats, point clouds; single HTML file, three.js from CDN)
 - `aerostat/` — AEROSTAT, a calm VR zeppelin flight over a splat forest with mooring goals (single HTML file, three.js from CDN)
-- `plafond/` — Plafondsferen, not VR: realistic ambient scenes for a ceiling projector, WebGL fragment shaders with automatic resolution scaling, remote-friendly (single HTML file)
+- `plafond/` — Plafondsferen, not VR: ambient scenes for a ceiling projector, played as pre-rendered 720p MP4 loops so weak TV browsers cope; `plafond/live/` is the WebGL shader page the loops were rendered from
