@@ -39,23 +39,26 @@ canvas{display:block}button{font:inherit;cursor:pointer}
       <li><b>Right trigger</b>: hold to swing the hook, let go to throw. Hold again to reel it in. Look down through the hatch in the deck, or lean over the rail.</li>
       <li>Hook <b>logs</b>, <b>crates</b>, <b>casks</b> and <b>berries</b>. Hook the <b>water</b> for a bucket, and sometimes a fish.</li>
       <li><b>Left trigger</b>: teleport across the deck. <b>Left stick sideways</b>: turn 30°.</li>
-      <li>At home, point at the workshop board and pull the trigger to build. <b>B/Y</b>: foghorn.</li>
+      <li>At home, point at the workshop board and pull the trigger to build. <b>A/B/Y</b>: foghorn.</li>
+      <li><b>X</b> (left): hold and talk to leave a field note.</li>
     </ul></div>
     <div><h2>Desktop</h2><ul>
       <li><b>Mouse</b>: look. <b>A/D</b> wheel, <b>C</b> centre. <b>W/S</b> power. <b>R/F</b> climb/sink.</li>
       <li><b>Hold left mouse</b> to swing the hook, release to throw, hold again to reel in.</li>
-      <li>At home: <b>1–4</b> to build. <b>H</b>: foghorn.</li>
+      <li>At home: <b>1–4</b> to build. <b>H</b>: foghorn. Hold <b>N</b>: field note.</li>
     </ul><p style="margin:8px 0 0;opacity:.8">To moor: come in slowly (speed needle in the green) next to a mast, level with its lamp. Progress is saved when you moor.</p></div>
   </div>
+  <div id="fieldnotes"></div>
 </div></div>
 <style>
 #hud{position:fixed;left:14px;top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:13px;display:none;pointer-events:none;font-variant-numeric:tabular-nums}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.6;display:none;pointer-events:none}
 </style>
-<div id="hud">A/D steer · W/S power · R/F climb/sink · mouse: hook · 1–4 build at home · H horn</div><div id="cross"></div>
+<div id="hud">A/D steer · W/S power · R/F climb/sink · mouse: hook · 1–4 build at home · H horn · hold N note</div><div id="cross"></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
+import {createFieldNotes} from '../shared/fieldnotes.js';
 const $=id=>document.getElementById(id),V3=THREE.Vector3;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),sm=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 let seed=11;const R=()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
@@ -534,6 +537,20 @@ $('bdesk').onclick=()=>{initAudio();AC&&AC.resume();desk=true;$('start').style.d
 window.__dbg={G,F,SITES,items,HK,pc:()=>ic.toDataURL(),look:(p,y)=>{pitch=p;yaw=y},set:o=>Object.assign(F,o),hold:v=>{mouseHeld=v}};
 say('AEROSTAT','hook wood from the clearings · hold the right trigger',9);
 
+/* ---------- field notes: hold X (left) or N, talk, and the note keeps a picture and the state below ---------- */
+const placeName=()=>{let best=null,bd=1e9;for(const k in SITES){const s=SITES[k],d=Math.hypot(s.x-F.x,s.z-F.z);if(d<bd){bd=d;best=s.name}}
+  const ds=Math.hypot(SUMMIT[0]-F.x,SUMMIT[1]-F.z);if(ds<bd){bd=ds;best='Summit'}return best+' '+Math.round(bd)+' m away'};
+const notes=createFieldNotes({game:'aerostat',renderer,scene,camera,
+  prepSnap:(w,h)=>{const o=U.uH.value;U.uH.value=h;sky.position.copy(Z.position);return()=>{U.uH.value=o}},
+  getState:()=>{const c=Z.worldToLocal(camera.getWorldPosition(new V3())),r1=v=>Math.round(v*10)/10;
+    return{nearest:placeName(),map_xz:[Math.round(F.x),Math.round(F.z)],altitude_m:Math.round(F.y),above_ground_m:Math.round(F.y-Math.max(H(F.x,F.z),WL)),
+      heading_deg:Math.round(((-F.yaw*180/Math.PI)%360+360)%360),ground_speed_kmh:Math.round(F.gs*3.6),wind_ms:r1(Math.hypot(F.wx,F.wz)),
+      power_lever:r1(F.thr),climb_lever:r1(F.climb),wheel_turns:Math.round(F.wheel/(Math.PI*2)*100)/100,moored:moored?moored.name:'no',goal:OBJ.t,
+      supplies:{wood:r1(G.res.wood),water:r1(G.res.water),food:r1(G.res.food)},built:Object.keys(G.up).filter(k=>G.up[k]).join(', ')||'nothing',
+      hook:HK.ph,on_deck_xz:[r1(c.x),r1(c.z)],in_hands:ctrls.map(s=>s.held==='wheel'?'wheel':s.held===LT?'power lever':s.held===LA?'climb lever':'').filter(Boolean).join(', ')||'nothing'}}});
+notes.mountPanel($('fieldnotes'));
+window.__dbg.notes=notes;
+
 /* ---------- loop ---------- */
 let last=performance.now(),pT=0,oT=0,sT=0;const O=new V3(),D=new V3(),ray=new THREE.Raycaster(),hand=new V3(),hdir=new V3();
 renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now;U.uT.value+=dt;
@@ -555,7 +572,8 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
           if(d.y<-0.05){const t=-o.y/d.y,p=o.addScaledVector(d,t);if(Math.abs(p.x)<2.3&&p.z>-3.3&&p.z<4.0&&!(Math.abs(p.x)<1.05&&p.z>-0.05&&p.z<2.05))s.tgt=p}
           s.line.visible=true;s.line.scale.z=s.tgt?O.distanceTo(Z.localToWorld(s.tgt.clone())):3;s.ring.visible=!!s.tgt;if(s.tgt)s.ring.position.copy(s.tgt).setY(0.02)}
         else{if(s.prev[0]&&s.tgt){camera.getWorldPosition(tmp);Z.worldToLocal(tmp);rig.position.x+=s.tgt.x-tmp.x;rig.position.z+=s.tgt.z-tmp.z}s.tgt=null;s.line.visible=false;s.ring.visible=false}}
-      if(edge(5)||edge(4))horn();
+      if(edge(5)||(right&&edge(4)))horn();
+      if(!right)notes.button(pr(4),s.src);
       s.prev=b.map(x=>x.pressed)}}
   else if(desk){camera.rotation.set(pitch,yaw,0);
     if(keys.has('KeyA'))F.wheel=Math.min(F.wheel+dt*2.2,Math.PI*2.5);if(keys.has('KeyD'))F.wheel=Math.max(F.wheel-dt*2.2,-Math.PI*2.5);
@@ -609,6 +627,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
   sT+=dt;if(sT>30){sT=0;save()}
   if(msgT>0){msgT-=dt;msg.material.opacity=Math.min(1,msgT);msg.visible=msgT>0}
   sky.position.copy(Z.position);
+  notes.frame(dt);
   renderer.render(scene,camera)});
 </script>
 </body>

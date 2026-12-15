@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Field notes — VR Playground inbox</title>
+<style>
+:root{--bg:#120c08;--card:#21160e;--line:rgba(255,255,255,.13);--ink:#fff2dc;--dim:#b8a888;--acc:#ffb35c;--ok:#9be27a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif}
+header{padding:22px 24px 6px;max-width:1100px;margin:0 auto}
+h1{margin:0;font-size:26px;letter-spacing:.18em}
+header p{margin:4px 0 0;color:var(--dim)}
+.pair{display:flex;gap:18px;align-items:center;flex-wrap:wrap;max-width:1100px;margin:14px auto 0;padding:14px 24px}
+.code{font:800 44px/1 ui-monospace,Menlo,monospace;letter-spacing:.25em;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px 14px 26px}
+.pair .how{color:var(--dim);max-width:520px}.pair .how b{color:var(--ink)}
+#link{font-weight:700}#link.on{color:var(--ok)}
+.bar{position:sticky;top:0;z-index:5;background:rgba(18,12,8,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.bar>div{max-width:1100px;margin:0 auto;padding:10px 24px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,select{font:inherit;color:var(--ink);background:transparent;border:1px solid rgba(255,255,255,.22);border-radius:10px;padding:7px 12px;cursor:pointer}
+button.main{background:var(--acc);color:#2b1600;border-color:var(--acc);font-weight:700}
+button:disabled{opacity:.4;cursor:default}
+select{background:var(--card)}
+.sp{flex:1}
+#asrst{color:var(--dim);font-size:13px}
+main{max-width:1100px;margin:0 auto;padding:16px 24px 60px}
+.empty{color:var(--dim);padding:40px 0;text-align:center}
+.note{display:grid;grid-template-columns:minmax(0,420px) 1fr;gap:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.note.done{opacity:.5}
+.note img{width:100%;border-radius:8px;display:block;background:#000;aspect-ratio:16/9;object-fit:cover}
+.note .noimg{aspect-ratio:16/9;border-radius:8px;background:#000;display:grid;place-items:center;color:var(--dim)}
+.note h3{margin:0;font-size:15px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.note h3 .g{color:var(--acc);letter-spacing:.12em}.note h3 .m{color:var(--dim);font-weight:400;font-size:13px}
+.note audio{width:100%;margin:8px 0 4px;height:36px}
+.note textarea{width:100%;min-height:64px;resize:vertical;font:inherit;color:var(--ink);background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.note .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.note .acts button{padding:4px 10px;font-size:13px}
+.note details{margin-top:8px;font-size:12.5px;color:var(--dim)}
+.note details table{border-collapse:collapse;margin-top:4px}
+.note td{padding:1px 12px 1px 0;vertical-align:top}.note td:first-child{color:#8a7a60;white-space:nowrap}
+@media (max-width:760px){.note{grid-template-columns:1fr}.code{font-size:34px}}
+</style>
+</head>
+<body>
+<header><h1>FIELD NOTES</h1><p>Your inbox for notes you speak inside the VR Playground games. Leave this page open on your computer while you play.</p></header>
+<div class="pair">
+  <div class="code" id="code">····</div>
+  <div class="how">Type this code once on the start screen of a game, under <b>Field notes</b>. The headset remembers it. Then hold <b>X</b> on the left controller and talk.<br><span id="link">Opening the inbox…</span> · <a href="#" id="newcode" style="color:var(--acc)">new code</a></div>
+</div>
+<div class="bar"><div>
+  <select id="fgame"><option value="">All games</option></select>
+  <label style="color:var(--dim);font-size:14px"><input type="checkbox" id="fdone"> show finished</label>
+  <span class="sp"></span>
+  <select id="lang" title="Language you speak in"><option value="dutch">Nederlands</option><option value="english">English</option><option value="">Detect</option></select>
+  <select id="model" title="Speech recognition model, runs in this browser"><option value="Xenova/whisper-small">accurate (~250 MB once)</option><option value="Xenova/whisper-base">fast (~80 MB once)</option></select>
+  <label style="color:var(--dim);font-size:14px"><input type="checkbox" id="auto" checked> transcribe new notes</label>
+  <button id="tall">Transcribe all</button>
+  <button id="copy">Copy as text</button>
+  <button id="zip" class="main">Download for Claude</button>
+</div><div style="padding-top:0"><span id="asrst"></span></div></div>
+<main id="list"><div class="empty">No notes yet.</div></main>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import {putNote,getNote,getNotes,deleteNote,unpackNote,loadPeer,PEER_PREFIX,LOCAL} from '../shared/fieldnotes.js';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pref=(k,d)=>{try{return localStorage.getItem('fieldnotes-'+k)??d}catch(e){return d}},setPref=(k,v)=>{try{localStorage.setItem('fieldnotes-'+k,v)}catch(e){}};
+$('lang').value=pref('lang','dutch');$('model').value=pref('model','Xenova/whisper-small');$('auto').checked=pref('auto','1')==='1';
+$('lang').onchange=()=>setPref('lang',$('lang').value);$('model').onchange=()=>{setPref('model',$('model').value);asr=null};$('auto').onchange=()=>setPref('auto',$('auto').checked?'1':'0');
+
+/* ---------- pairing: this page listens under a fixed code ---------- */
+const genCode=()=>{const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<4;i++)s+=A[(Math.random()*A.length)|0];return s};
+let CODE=pref('inbox-code','');if(!/^[A-Z2-9]{4}$/.test(CODE)){CODE=genCode();setPref('inbox-code',CODE)}
+const linkSt=(t,on)=>{$('link').textContent=t;$('link').classList.toggle('on',!!on)};
+let peer=null,bc=null,heads=0;
+async function onMsg(d,reply){
+  if(!d||typeof d!=='object')return;
+  if(d.k==='hi'){reply({k:'hi-back'});linkSt('● headset connected',true);return}
+  if(d.k==='note'&&d.note&&d.note.id){const n=unpackNote(d.note),old=await getNote(n.id);
+    // the same browser shares storage with the game, so the note can already be there
+    if(old){if(old.sent){reply({k:'ack',id:n.id});await render();return}Object.assign(n,{text:old.text||''})}
+    n.received=Date.now();n.sent=true;n.text=n.text||'';await putNote(n);reply({k:'ack',id:n.id});
+    await render();flashNote(n.id);if($('auto').checked&&n.audio)queueTranscribe(n.id)}}
+async function listen(){
+  $('code').textContent=CODE;
+  if(LOCAL){bc=new BroadcastChannel('vrfieldnotes-'+CODE);bc.onmessage=e=>onMsg(e.data,m=>bc.postMessage(m));linkSt('Waiting for a headset (local test mode)');return}
+  try{await loadPeer()}catch(e){linkSt('Could not load the network library. Check the internet connection.');return}
+  peer=new Peer(PEER_PREFIX+CODE);
+  peer.on('open',()=>linkSt('Waiting for a headset…'));
+  peer.on('error',e=>{if(e.type==='unavailable-id')linkSt('This inbox is already open in another tab or window. Close that one, or reload here.');else if(e.type!=='peer-unavailable')linkSt('Connection problem ('+e.type+'), retrying…')});
+  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
+  peer.on('connection',c=>{c.on('open',()=>{heads++;linkSt('● headset connected',true)});c.on('data',d=>onMsg(d,m=>{try{c.send(m)}catch(e){}}));
+    c.on('close',()=>{heads=Math.max(0,heads-1);if(!heads)linkSt('Waiting for a headset… (notes made offline arrive when the game is opened again)')});c.on('error',()=>{})})}
+$('newcode').onclick=e=>{e.preventDefault();if(!confirm('Make a new code? You will have to type it again in the game.'))return;CODE=genCode();setPref('inbox-code',CODE);try{peer&&peer.destroy()}catch(e){}try{bc&&bc.close()}catch(e){}listen()};
+listen();
+
+/* ---------- the list ---------- */
+const urls=new Map();const url=(id,k,b)=>{const key=id+k;if(!urls.has(key))urls.set(key,URL.createObjectURL(b));return urls.get(key)};
+const NAMES={aerostat:'AEROSTAT','live-wire':'LIVE WIRE',driftwood:'DRIFTWOOD','chitin-watch':'CHITIN WATCH','knock-on':'KNOCK-ON',sfeer:'SFEER'};
+const gname=g=>NAMES[g]||String(g).toUpperCase();
+const when=t=>new Date(t).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+function flat(o,pre='',out=[]){for(const k in o){const v=o[k];if(v&&typeof v==='object'&&!Array.isArray(v))flat(v,pre+k+'.',out);else out.push([pre+k,Array.isArray(v)?v.join(', '):v])}return out}
+let shown=[];
+async function visible(){const all=await getNotes(),g=$('fgame').value;return all.filter(n=>(!g||n.game===g)&&($('fdone').checked||!n.done)).reverse()}
+async function render(){
+  const all=await getNotes(),games=[...new Set(all.map(n=>n.game))],sel=$('fgame').value;
+  $('fgame').innerHTML='<option value="">All games</option>'+games.map(g=>`<option value="${esc(g)}">${esc(gname(g))}</option>`).join('');$('fgame').value=sel;
+  shown=await visible();
+  const nr=new Map(all.map((n,i)=>[n.id,i+1]));
+  $('list').innerHTML=shown.length?shown.map(n=>`<article class="note${n.done?' done':''}" data-id="${esc(n.id)}">
+    <div>${n.image?`<img src="${url(n.id,'i',n.image)}" alt="What you saw">`:'<div class="noimg">no picture</div>'}</div>
+    <div><h3><span class="g">${esc(gname(n.game))}</span> Note ${nr.get(n.id)} <span class="m">${when(n.t)} · ${n.session==='vr'?'in VR':'desktop'} · ${n.dur}s${n.sent===false?' · not yet in the inbox':''}</span></h3>
+      ${n.audio?`<audio controls preload="metadata" src="${url(n.id,'a',n.audio)}"></audio>`:'<p style="color:var(--dim);margin:6px 0">No voice recorded for this note.</p>'}
+      <textarea placeholder="${n.audio?'Transcript appears here. You can also type or correct it.':'Type what you meant here.'}">${esc(n.text)}</textarea>
+      <div class="acts">${n.audio?'<button data-a="tr">Transcribe</button>':''}<button data-a="done">${n.done?'Not finished':'Finished'}</button><button data-a="del">Delete</button></div>
+      <details><summary>Game state at that moment</summary><table>${flat(n.state||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table></details></div></article>`).join(''):'<div class="empty">No notes yet. Put on the headset, hold <b>X</b> and talk.</div>';
+  $('zip').disabled=$('copy').disabled=!shown.length}
+$('fgame').onchange=render;$('fdone').onchange=render;
+function flashNote(id){const el=document.querySelector(`[data-id="${CSS.escape(id)}"]`);if(el){el.style.borderColor='var(--acc)';setTimeout(()=>el.style.borderColor='',2500)}}
+$('list').addEventListener('change',async e=>{if(e.target.tagName!=='TEXTAREA')return;const id=e.target.closest('.note').dataset.id,n=await getNote(id);n.text=e.target.value;await putNote(n)});
+$('list').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const id=b.closest('.note').dataset.id,n=await getNote(id);
+  if(b.dataset.a==='del'){if(!confirm('Delete this note?'))return;await deleteNote(id);render()}
+  else if(b.dataset.a==='done'){n.done=!n.done;await putNote(n);render()}
+  else if(b.dataset.a==='tr')queueTranscribe(id,true)});
+
+/* ---------- speech to text, in this browser with Whisper ---------- */
+let asr=null,asrP=null;const q=[];let qRun=false;
+const asrSt=t=>$('asrst').textContent=t;
+async function getAsr(){if(asr)return asr;if(asrP)return asrP;
+  asrP=(async()=>{asrSt('Loading speech recognition…');
+    const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+    const files={};
+    const p=await pipeline('automatic-speech-recognition',$('model').value,{dtype:'q8',device:'wasm',progress_callback:x=>{
+      if(x.status==='progress'&&x.total){files[x.file]=[x.loaded,x.total];let l=0,t=0;for(const k in files){l+=files[k][0];t+=files[k][1]}asrSt(`Downloading speech model, once: ${Math.round(l/1e6)} of ${Math.round(t/1e6)} MB`)}}});
+    asr=p;asrP=null;asrSt('');return p})().catch(e=>{asrP=null;asrSt('Speech recognition could not load: '+(e.message||e));throw e});
+  return asrP}
+async function pcm16k(blob){const ac=new AudioContext({sampleRate:16000});try{const ab=await ac.decodeAudioData(await blob.arrayBuffer());return ab.getChannelData(0)}finally{ac.close()}}
+function queueTranscribe(id,force){if(!q.includes(id))q.push(id);if(force)q._force=(q._force||new Set()).add(id);runQ()}
+async function runQ(){if(qRun)return;qRun=true;
+  try{while(q.length){const id=q.shift(),n=await getNote(id);if(!n||!n.audio)continue;if(n.text&&!(q._force&&q._force.has(id)))continue;
+    let p;try{p=await getAsr()}catch(e){q.length=0;break}
+    asrSt(`Transcribing… ${q.length?q.length+' more waiting':''}`);
+    try{const lang=$('lang').value,r=await p(await pcm16k(n.audio),{task:'transcribe',chunk_length_s:30,stride_length_s:5,...(lang?{language:lang}:{})});
+      const m=await getNote(id);if(!m)continue;m.text=String(r.text||'').trim();m.asr=$('model').value;await putNote(m);
+      const ta=document.querySelector(`[data-id="${CSS.escape(id)}"] textarea`);if(ta)ta.value=m.text}
+    catch(e){asrSt('Could not transcribe a note: '+(e.message||e))}}
+  }finally{qRun=false;if(!/could not/i.test($('asrst').textContent))asrSt('')}}
+$('tall').onclick=async()=>{for(const n of await visible())if(n.audio&&!n.text)queueTranscribe(n.id)};
+
+/* ---------- export: a zip with notes.md, the pictures and the voice clips ---------- */
+const num=new Map();
+async function numbering(){const all=await getNotes();all.forEach((n,i)=>num.set(n.id,i+1))}
+const ext=t=>/mp4/.test(t)?'m4a':/ogg/.test(t)?'ogg':'webm';
+async function markdown(list,withFiles){await numbering();const out=['# Field notes',''];
+  for(const n of [...list].reverse()){const k=String(num.get(n.id)).padStart(3,'0');
+    out.push(`## Note ${num.get(n.id)} · ${gname(n.game)} · ${when(n.t)} (${n.session==='vr'?'VR':'desktop'}, ${n.dur}s)`,'');
+    out.push(n.text?`> ${n.text.replace(/\n/g,'\n> ')}`:n.audio?'_(not transcribed, listen to the clip)_':'_(no voice)_','');
+    if(withFiles){if(n.image)out.push(`![what I saw](note-${k}.jpg)`);if(n.audio)out.push(`Voice: note-${k}.${ext(n.audioType)}`);out.push('')}
+    for(const[a,b]of flat(n.state||{}))out.push(`- ${a}: ${b}`);out.push('')}
+  return out.join('\n')}
+$('copy').onclick=async()=>{const md=await markdown(shown,false);try{await navigator.clipboard.writeText(md);$('copy').textContent='Copied ✓';setTimeout(()=>$('copy').textContent='Copy as text',1800)}catch(e){alert('Copy failed: '+e.message)}};
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
+function zip(files){const enc=new TextEncoder(),parts=[],cen=[];let off=0;const d=new Date(),dt=((d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1)),dd=(((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate());
+  for(const f of files){const name=enc.encode(f.name),data=f.data,crc=crc32(data),h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);h.setUint16(10,dt,true);h.setUint16(12,dd,true);
+    h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,name.length,true);h.setUint16(28,0,true);
+    parts.push(new Uint8Array(h.buffer),name,data);
+    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);
+    c.setUint16(12,dt,true);c.setUint16(14,dd,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,name.length,true);
+    c.setUint32(42,off,true);cen.push(new Uint8Array(c.buffer),name);off+=30+name.length+data.length}
+  const csz=cen.reduce((a,b)=>a+b.length,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,csz,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cen,new Uint8Array(e.buffer)],{type:'application/zip'})}
+$('zip').onclick=async()=>{const list=shown;if(!list.length)return;const md=await markdown(list,true),files=[{name:'notes.md',data:new TextEncoder().encode(md)}];
+  for(const n of list){const k=String(num.get(n.id)).padStart(3,'0');if(n.image)files.push({name:`note-${k}.jpg`,data:new Uint8Array(await n.image.arrayBuffer())});if(n.audio)files.push({name:`note-${k}.${ext(n.audioType)}`,data:new Uint8Array(await n.audio.arrayBuffer())})}
+  const g=$('fgame').value,a=document.createElement('a'),d=new Date();a.href=URL.createObjectURL(zip(files));
+  a.download=`field-notes-${g||'all'}-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.zip`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+
+render();
+window.__inbox={render,getNotes,CODE:()=>CODE};
+</script>
+</body>
+</html>

@@ -7,6 +7,8 @@ Small WebXR experiments, served with GitHub Pages: https://vdewillem.github.io/v
 - `chitin-watch/` — CHITIN WATCH, a VR tower defence shooter (single HTML file, three.js from CDN; co-op test: the tower player hosts, a desktop partner joins with a 4-character code via PeerJS and holds a post on the colony wall. Add `&net=local` to test with two tabs in one browser)
 - `knock-on/` — KNOCK-ON, a VR chain-reaction puzzle game inspired by The Incredible Machine (single HTML file, three.js + cannon-es from CDN)
 
+- `notes/` — FIELD NOTES inbox: open it on your computer while you play. In a game, hold X on the left controller (desktop: N) and talk; the note arrives here with a snapshot of what you saw and the game state, can be transcribed in the browser, and downloaded as a zip. Games plug in `shared/fieldnotes.js` (AEROSTAT so far). Add `?notes=local` to a game and the inbox to test in one browser without the network.
+
 Add a new experiment as its own folder with an `index.html` and link it from the root `index.html`.
 - `sfeer/` — SFEER, an atmosphere sampler with nine portal worlds (raymarching, splats, point clouds; single HTML file, three.js from CDN)
 - `aerostat/` — AEROSTAT, a calm VR zeppelin flight over a splat forest with mooring goals (single HTML file, three.js from CDN)
