@@ -120,9 +120,18 @@ $('fgame').onchange=render;$('fdone').onchange=render;
 function flashNote(id){const el=document.querySelector(`[data-id="${CSS.escape(id)}"]`);if(el){el.style.borderColor='var(--acc)';setTimeout(()=>el.style.borderColor='',2500)}}
 $('list').addEventListener('change',async e=>{if(e.target.tagName!=='TEXTAREA')return;const id=e.target.closest('.note').dataset.id,n=await getNote(id);n.text=e.target.value;await putNote(n)});
 $('list').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const id=b.closest('.note').dataset.id,n=await getNote(id);
-  if(b.dataset.a==='del'){if(!confirm('Delete this note?'))return;await deleteNote(id);render()}
+  if(b.dataset.a==='del'){await deleteNote(id);await render();undoBar(n)}
   else if(b.dataset.a==='done'){n.done=!n.done;await putNote(n);render()}
   else if(b.dataset.a==='tr')queueTranscribe(id,true)});
+
+// deleting is instant; a small bar offers to bring the note back for a few seconds
+let undoT=0;
+function undoBar(n){let el=$('undo');if(!el){el=document.createElement('div');el.id='undo';
+    el.style.cssText='position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#3a2a1e;border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:flex;gap:14px;align-items:center;z-index:20;box-shadow:0 6px 24px rgba(0,0,0,.5)';
+    document.body.appendChild(el)}
+  el.innerHTML='Note deleted <button class="main">Undo</button>';el.style.display='flex';
+  el.querySelector('button').onclick=async()=>{await putNote(n);el.style.display='none';await render();flashNote(n.id)};
+  clearTimeout(undoT);undoT=setTimeout(()=>el.style.display='none',6000)}
 
 /* ---------- speech to text, in this browser with Whisper ---------- */
 let asr=null,asrP=null;const q=[];let qRun=false;
