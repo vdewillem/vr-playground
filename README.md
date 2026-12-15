@@ -13,3 +13,4 @@ Add a new experiment as its own folder with an `index.html` and link it from the
 - `sfeer/` — SFEER, an atmosphere sampler with nine portal worlds (raymarching, splats, point clouds; single HTML file, three.js from CDN)
 - `aerostat/` — AEROSTAT, a calm VR zeppelin flight over a splat forest with mooring goals (single HTML file, three.js from CDN)
 - `plafond/` — Plafondsferen, not VR: ambient scenes for a ceiling projector, played as pre-rendered 720p MP4 loops so weak TV browsers cope; `plafond/live/` is the WebGL shader page the loops were rendered from
+- `laadrobot/` — LAADROBOT, not a game: animated 3D concept of a DIY three-axis charging robot (X along the car, Z height, Y insertion) holding the Tesla mobile charger; orbit on desktop or view at real scale in VR (single HTML file, three.js from CDN)

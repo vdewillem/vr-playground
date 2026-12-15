@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LAADROBOT — conceptanimatie</title>
+<style>
+:root{--ink:#e6f4ff;--mut:#8fb0c8;--card:rgba(6,17,28,.84);--line:#2c6a88;--x:#ff6b5e;--y:#4ddc8c;--z:#5aa8ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b1620;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+canvas{display:block}
+#hud{position:fixed;left:14px;top:14px;width:min(340px,calc(100vw - 28px));background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+#hud h1{margin:0;font-size:18px;letter-spacing:.16em}
+#hud p{margin:4px 0 10px;color:var(--mut);font-size:13px}
+#now{min-height:3.2em;font-size:15px;margin:0 0 10px;color:var(--ink)}
+.axes{display:flex;gap:6px;margin-bottom:10px}
+.axes span{flex:1;text-align:center;border:1px solid var(--line);border-radius:8px;padding:5px 2px;font-size:12px;color:var(--mut);transition:all .2s}
+.axes b{display:block;font-size:15px}
+.axes .ax{color:var(--ink)}
+#ax-X b{color:var(--x)}#ax-Y b{color:var(--y)}#ax-Z b{color:var(--z)}
+#ax-X.on{border-color:var(--x);background:rgba(255,107,94,.16);color:var(--ink)}
+#ax-Y.on{border-color:var(--y);background:rgba(77,220,140,.16);color:var(--ink)}
+#ax-Z.on{border-color:var(--z);background:rgba(90,168,255,.16);color:var(--ink)}
+.btns{display:flex;gap:8px}
+.btns button{flex:1;font:inherit;font-size:13px;cursor:pointer;border:1px solid var(--line);border-radius:9px;background:#0d2233;color:var(--ink);padding:8px 6px}
+.btns button:hover{border-color:#3fe0ff}
+#tip{position:fixed;right:14px;top:14px;color:var(--mut);font-size:12px;text-align:right}
+@media (max-width:560px){#tip{display:none}#hud{padding:10px 12px}#now{font-size:14px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="hud">
+  <h1>LAADROBOT</h1>
+  <p>Concept: 3 rechte assen, bestaande mobile charger in een geveerde klem.</p>
+  <div id="now"></div>
+  <div class="axes">
+    <span id="ax-X"><b>X</b>langs de auto</span>
+    <span id="ax-Z"><b>Z</b>hoogte</span>
+    <span id="ax-Y"><b>Y</b>insteken</span>
+  </div>
+  <div class="btns">
+    <button id="bpause">Pauze</button>
+    <button id="bpark">Anders parkeren</button>
+    <button id="bview">Camera: overzicht</button>
+  </div>
+</div>
+<div id="tip">Slepen = draaien · scrollen = zoomen<br>Schematisch model, maten bij benadering</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fb6c6);
+scene.fog = new THREE.Fog(0x9fb6c6, 14, 40);
+
+const rig = new THREE.Group();
+scene.add(rig);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 100);
+rig.add(camera);
+
+scene.add(new THREE.HemisphereLight(0xdfeeff, 0x5a5348, 1.1));
+const sun = new THREE.DirectionalLight(0xfff2dd, 2.0);
+sun.position.set(-5, 8, -6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 25 });
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+
+const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1, ...o });
+const mAlu = M(0xc4c9ce, { metalness: 0.7, roughness: 0.35 });
+const mDark = M(0x22262b, { roughness: 0.5 });
+const mTeal = M(0x1d9e75);
+const mCoral = M(0xd85a30);
+const mSteel = M(0x8a9199, { metalness: 0.8, roughness: 0.3 });
+
+function box(w, h, d, mat, x, y, z, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  parent.add(m); return m;
+}
+function cyl(r, len, mat, x, y, z, parent, axis = 'z') {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), mat);
+  if (axis === 'z') m.rotation.x = Math.PI / 2;
+  if (axis === 'x') m.rotation.z = Math.PI / 2;
+  m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m;
+}
+
+// ---------- ground ----------
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), M(0x6f7478, { roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const pave = new THREE.Mesh(new THREE.PlaneGeometry(7, 4.6), M(0x8d9296, { roughness: 0.9 }));
+pave.rotation.x = -Math.PI / 2; pave.position.set(0, 0.004, -0.5); pave.receiveShadow = true; scene.add(pave);
+
+// ---------- car (schematic Model Y, front = +x, left side = -z) ----------
+const car = new THREE.Group(); scene.add(car);
+{
+  const P = [[-2.38, 0.75], [-2.33, 1.0], [-2.2, 1.18], [-1.75, 1.5], [-1.1, 1.61], [-0.3, 1.62], [0.25, 1.52], [1.0, 1.12], [1.75, 0.98], [2.25, 0.8], [2.37, 0.6]];
+  const s = new THREE.Shape();
+  s.moveTo(-2.36, 0.3); s.lineTo(P[0][0], P[0][1]);
+  s.splineThru(P.slice(1).map(p => new THREE.Vector2(p[0], p[1])));
+  s.lineTo(2.36, 0.3); s.lineTo(-2.36, 0.3);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 1.85, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 3, curveSegments: 24 });
+  g.translate(0, 0, -0.925);
+  const body = new THREE.Mesh(g, M(0xb3161c, { roughness: 0.3, metalness: 0.45 }));
+  body.castShadow = true; body.receiveShadow = true; car.add(body);
+
+  const w = new THREE.Shape();
+  w.moveTo(-1.9, 1.14); w.lineTo(-1.55, 1.41); w.lineTo(-1.05, 1.53); w.lineTo(-0.3, 1.54); w.lineTo(0.2, 1.46); w.lineTo(0.85, 1.14); w.lineTo(-1.9, 1.14);
+  const mGlass = new THREE.MeshStandardMaterial({ color: 0x0c1116, roughness: 0.1, metalness: 0.6, side: THREE.DoubleSide });
+  for (const z of [-0.968, 0.968]) { const m = new THREE.Mesh(new THREE.ShapeGeometry(w), mGlass); m.position.z = z; car.add(m); }
+
+  const mTyre = M(0x15171a, { roughness: 0.85 }), mRim = M(0x3a3f45, { metalness: 0.7, roughness: 0.4 });
+  for (const x of [-1.45, 1.45]) for (const z of [-0.86, 0.86]) {
+    cyl(0.36, 0.25, mTyre, x, 0.36, z, car);
+    cyl(0.22, 0.26, mRim, x, 0.36, z, car);
+  }
+  box(0.24, 0.09, 0.02, new THREE.MeshStandardMaterial({ color: 0x7a0c10, emissive: 0x500000 }), -2.2, 0.99, -0.968, car);
+}
+const PORT = new THREE.Vector3(-2.0, 0.95, -0.966);
+const mRing = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0x000000 });
+{
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.046, 32), new THREE.MeshStandardMaterial({ color: 0x050505, side: THREE.DoubleSide }));
+  hole.position.set(PORT.x, PORT.y, PORT.z - 0.001); hole.rotation.y = Math.PI; car.add(hole);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.007, 10, 40), mRing);
+  ring.position.set(PORT.x, PORT.y, PORT.z - 0.003); car.add(ring);
+}
+const flapPivot = new THREE.Group(); flapPivot.position.set(PORT.x + 0.07, PORT.y, PORT.z - 0.008); car.add(flapPivot);
+box(0.14, 0.13, 0.012, M(0xb3161c, { roughness: 0.3, metalness: 0.45 }), -0.07, 0, 0, flapPivot);
+
+// ---------- robot ----------
+const BEAM_Y = 0.6, RZ = -1.9, OFF = 0.1, TIP = 0.16;
+const REST = { X: -2.45, Z: 0.8, Y: -1.4 };
+const robot = new THREE.Group(); scene.add(robot);
+box(1.1, 0.08, 0.04, mAlu, -2.0, BEAM_Y, RZ, robot);
+for (const x of [-2.52, -1.48]) { box(0.06, BEAM_Y, 0.06, mAlu, x, BEAM_Y / 2, RZ, robot); box(0.2, 0.012, 0.2, mSteel, x, 0.006, RZ, robot); }
+const ebox = box(0.22, 0.28, 0.1, M(0x3b4148), -1.48, 0.32, RZ - 0.09, robot);
+const umc = box(0.09, 0.2, 0.05, mDark, -2.52, 0.36, RZ - 0.06, robot);
+
+const gx = new THREE.Group(); robot.add(gx);
+box(0.13, 0.12, 0.1, mTeal, 0, BEAM_Y, RZ + 0.03, gx);
+box(0.04, 0.8, 0.08, mAlu, 0, BEAM_Y + 0.44, RZ + 0.06, gx);
+
+const gz = new THREE.Group(); gx.add(gz);
+box(0.16, 0.1, 0.03, mTeal, 0.04, -0.03, RZ + 0.115, gz);
+box(0.08, 0.04, 0.5, mAlu, OFF, -0.05, -1.52, gz);
+cyl(0.006, 0.47, mSteel, OFF, -0.012, -1.53, gz);
+box(0.044, 0.044, 0.06, mDark, OFF, -0.012, -1.8, gz);
+
+const gy = new THREE.Group(); gz.add(gy);
+box(0.06, 0.04, 0.07, mTeal, OFF, -0.005, -0.38, gy);
+box(0.035, 0.025, 0.42, mTeal, OFF, 0.03, -0.19, gy);
+box(0.075, 0.095, 0.06, mCoral, OFF, 0, 0.05, gy);
+box(0.05, 0.062, 0.1, mDark, OFF, 0, 0.055, gy);
+cyl(0.028, 0.06, mDark, OFF, 0, 0.13, gy);
+box(0.032, 0.026, 0.034, mDark, OFF, 0.062, 0.06, gy);
+cyl(0.008, 0.01, M(0x66ccff, { emissive: 0x114466 }), OFF, 0.062, 0.08, gy);
+const cone = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.42, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+cone.rotation.x = -Math.PI / 2; cone.position.set(OFF, 0.062, 0.08 + 0.21); gy.add(cone);
+const cableAnchor = new THREE.Object3D(); cableAnchor.position.set(OFF, -0.04, 0.02); gy.add(cableAnchor);
+
+const mCable = M(0x111315, { roughness: 0.7 });
+let cable = new THREE.Mesh(new THREE.BufferGeometry(), mCable); cable.castShadow = true; scene.add(cable);
+const vA = new THREE.Vector3(), vB = new THREE.Vector3();
+function updateCable() {
+  cableAnchor.getWorldPosition(vA); umc.getWorldPosition(vB); vB.y -= 0.1;
+  const mid = vA.clone().lerp(vB, 0.5); mid.y = Math.max(0.06, Math.min(vA.y, vB.y) - 0.32); mid.z -= 0.12;
+  const curve = new THREE.CatmullRomCurve3([vA.clone(), vA.clone().add(new THREE.Vector3(0, -0.12, -0.03)), mid, vB.clone().add(new THREE.Vector3(0, -0.1, 0.04)), vB.clone()]);
+  cable.geometry.dispose();
+  cable.geometry = new THREE.TubeGeometry(curve, 28, 0.011, 6);
+}
+
+// ---------- labels ----------
+function label(text, color, w = 0.62) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 112;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(6,17,28,.82)'; g.beginPath(); g.roundRect(4, 4, 504, 104, 22); g.fill();
+  g.strokeStyle = color; g.lineWidth = 5; g.stroke();
+  g.fillStyle = color; g.font = '600 50px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 256, 60);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+  s.scale.set(w, w * 112 / 512, 1); s.renderOrder = 10; return s;
+}
+function arrows(dir, color, len) {
+  const g = new THREE.Group();
+  for (const s of [1, -1]) g.add(new THREE.ArrowHelper(dir.clone().multiplyScalar(s), new THREE.Vector3(), len, color, 0.06, 0.04));
+  return g;
+}
+const CX = '#ff6b5e', CY = '#4ddc8c', CZ = '#5aa8ff';
+const L = {
+  X: label('X · langs de auto', CX), Z: label('Z · hoogte', CZ, 0.42), Y: label('Y · insteken', CY, 0.46)
+};
+L.X.position.set(-2.0, 0.36, RZ - 0.1); robot.add(L.X);
+const aX = arrows(new THREE.Vector3(1, 0, 0), CX, 0.3); aX.position.set(-2.0, 0.47, RZ); robot.add(aX);
+L.Z.position.set(-0.3, BEAM_Y + 0.82, RZ); gx.add(L.Z);
+const aZ = arrows(new THREE.Vector3(0, 1, 0), CZ, 0.2); aZ.position.set(-0.08, BEAM_Y + 0.6, RZ + 0.06); gx.add(aZ);
+L.Y.position.set(OFF + 0.3, 0.2, -1.5); gz.add(L.Y);
+const aY = arrows(new THREE.Vector3(0, 0, 1), CY, 0.2); aY.position.set(OFF + 0.09, -0.02, -1.5); gz.add(aY);
+
+// caption board in the world (readable in VR)
+const cap = document.createElement('canvas'); cap.width = 1024; cap.height = 256;
+const capTex = new THREE.CanvasTexture(cap);
+const board = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.5), new THREE.MeshBasicMaterial({ map: capTex, transparent: true }));
+board.position.set(-1.5, 2.05, -0.2); board.rotation.y = Math.PI + 0.3; board.visible = false; scene.add(board);
+function drawCaption(text) {
+  const g = cap.getContext('2d'); g.clearRect(0, 0, 1024, 256);
+  g.fillStyle = 'rgba(6,17,28,.88)'; g.beginPath(); g.roundRect(6, 6, 1012, 244, 28); g.fill();
+  g.fillStyle = '#e6f4ff'; g.font = '44px system-ui,sans-serif'; g.textBaseline = 'middle';
+  const words = text.split(' '); const lines = []; let line = '';
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > 930) { lines.push(line); line = w; } else line = t; }
+  lines.push(line);
+  lines.forEach((l, i) => g.fillText(l, 46, 128 + (i - (lines.length - 1) / 2) * 56));
+  capTex.needsUpdate = true;
+}
+
+// ---------- sequence ----------
+const S = { X: REST.X, Z: REST.Z, Y: REST.Y, flap: 0, cdx: 0, cdz: 0 };
+let nextPark = { cdx: 0, cdz: 0 };
+const port = () => ({ x: PORT.x + S.cdx, y: PORT.y, z: PORT.z + S.cdz });
+const insertY = () => port().z + 0.035 - TIP;
+const steps = [
+  { d: 2.0, t: 'Auto staat geparkeerd. De Pi maakt via Bluetooth verbinding met de auto.' },
+  { d: 1.5, t: 'De laadklep opent op commando van de Pi.', to: () => ({ flap: 1 }), ring: 'white' },
+  { d: 1.6, t: 'De camera op de kop zoekt het lichtje van de laadpoort.', ring: 'white', cone: 1 },
+  { d: 1.7, t: 'X-as: de slede schuift langs de auto tot voor de poort.', ax: 'X', to: () => ({ X: port().x - OFF }), ring: 'white', cone: 1 },
+  { d: 1.3, t: 'Z-as: de arm gaat naar de hoogte van de poort.', ax: 'Z', to: () => ({ Z: port().y }), ring: 'white', cone: 1 },
+  { d: 1.6, t: 'Y-as: snel naar voren tot vlak voor de poort.', ax: 'Y', to: () => ({ Y: insertY() - 0.07 }), ring: 'white', cone: 1 },
+  { d: 2.0, t: 'Y-as: traag insteken. De geveerde kop laat de stekker zichzelf centreren.', ax: 'Y', to: () => ({ Y: insertY() }), ring: 'blue' },
+  { d: 3.5, t: 'Stekker vergrendeld. De auto laadt volgens zijn eigen schema.', ring: 'green' },
+  { d: 1.3, t: 'Klaar met laden: de Pi ontgrendelt de stekker via Bluetooth.', ring: 'white' },
+  { d: 1.8, t: 'Y-as trekt de stekker terug.', ax: 'Y', to: () => ({ Y: REST.Y }), ring: 'white' },
+  { d: 1.9, t: 'X en Z terug naar de ruststand, de klep sluit.', ax: 'XZ', to: () => ({ X: REST.X, Z: REST.Z, flap: 0 }) },
+  { d: 1.8, t: 'De volgende keer staat de auto net iets anders. Daarom zijn X en Z nodig.', to: () => nextPark }
+];
+let si = -1, st = 0, from = {}, target = {}, paused = false;
+const $ = id => document.getElementById(id);
+function enter(i) {
+  si = i; st = 0;
+  const s = steps[si];
+  if (si === steps.length - 1) nextPark = { cdx: (Math.random() - 0.5) * 0.44, cdz: (Math.random() - 0.5) * 0.2 };
+  target = s.to ? s.to() : {};
+  from = {}; for (const k in target) from[k] = S[k];
+  $('now').textContent = s.t; drawCaption(s.t);
+  for (const a of ['X', 'Y', 'Z']) {
+    const on = !!(s.ax && s.ax.includes(a));
+    $('ax-' + a).classList.toggle('on', on);
+    L[a].material.opacity = on ? 1 : 0.5;
+  }
+  cone.visible = !!s.cone;
+}
+const ease = k => k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+const RING = { white: 0xddeeff, blue: 0x2f7bff, green: 0x29e06a };
+function tick(dt, time) {
+  if (!paused) {
+    st += dt;
+    const s = steps[si], k = ease(Math.min(1, st / s.d));
+    for (const key in target) S[key] = from[key] + (target[key] - from[key]) * k;
+    if (st >= s.d) enter((si + 1) % steps.length);
+  }
+  car.position.set(S.cdx, 0, S.cdz);
+  gx.position.x = S.X; gz.position.y = S.Z; gy.position.z = S.Y;
+  flapPivot.rotation.y = -1.9 * S.flap;
+  const r = steps[si].ring;
+  if (r) { mRing.emissive.setHex(RING[r]); mRing.emissiveIntensity = r === 'white' ? 1 : 0.9 + 0.7 * Math.sin(time * 5); }
+  else mRing.emissive.setHex(0x000000);
+  cone.material.opacity = 0.1 + 0.08 * Math.sin(time * 9);
+  updateCable();
+}
+
+// ---------- camera, controls ----------
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI / 2 - 0.03; controls.minDistance = 0.5; controls.maxDistance = 12;
+const VIEWS = [
+  { n: 'overzicht', p: [-3.75, 1.7, -3.35], t: [-1.95, 0.85, -1.35] },
+  { n: 'dichtbij', p: [-2.9, 1.35, -1.55], t: [-2.0, 0.93, -1.2] },
+  { n: 'bovenaanzicht', p: [-2.0, 3.3, -1.5], t: [-2.0, 0.6, -1.45] },
+  { n: 'vanop de auto', p: [-1.2, 1.5, -0.4], t: [-2.1, 0.9, -1.6] }
+];
+let vi = 0;
+function setView(i) { vi = i; const v = VIEWS[vi]; camera.position.set(...v.p); controls.target.set(...v.t); controls.update(); $('bview').textContent = 'Camera: ' + v.n; }
+setView(0);
+$('bview').onclick = () => setView((vi + 1) % VIEWS.length);
+$('bpause').onclick = () => { paused = !paused; $('bpause').textContent = paused ? 'Verder' : 'Pauze'; };
+$('bpark').onclick = () => { paused = false; $('bpause').textContent = 'Pauze'; S.Y = REST.Y; S.flap = 0; enter(steps.length - 1); };
+
+renderer.xr.addEventListener('sessionstart', () => {
+  camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
+  rig.position.set(-2.9, 0, -2.9); rig.rotation.y = Math.PI + 0.57; controls.enabled = false; board.visible = true;
+});
+renderer.xr.addEventListener('sessionend', () => { rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); controls.enabled = true; board.visible = false; setView(vi); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+enter(0);
+let last = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+  tick(dt, now / 1000);
+  if (!renderer.xr.isPresenting) controls.update();
+  renderer.render(scene, camera);
+}
+window.__lr = { enter, tick, S, steps, setView, frame, renderer };
+if (!new URLSearchParams(location.search).has('still')) renderer.setAnimationLoop(frame);
+</script>
+</body>
+</html>
