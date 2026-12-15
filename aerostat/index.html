@@ -334,7 +334,9 @@ const bucketMesh=put(scene,new THREE.CylinderGeometry(0.35,0.27,0.55,10),mat(0x7
 const carried={};for(const t in GEO){carried[t]=put(scene,GEO[t],new THREE.MeshStandardMaterial({color:ITEM[t].col,roughness:0.8}),0,0,0);carried[t].visible=false}
 const ropeG=new THREE.BufferGeometry().setFromPoints([new V3(),new V3()]),rope=new THREE.Line(ropeG,new THREE.LineBasicMaterial({color:0x2a1e14}));rope.frustumCulled=false;rope.visible=false;scene.add(rope);
 const arcG=new THREE.BufferGeometry().setFromPoints(Array.from({length:40},()=>new V3())),arc=new THREE.Line(arcG,new THREE.LineBasicMaterial({color:0xffb35c,transparent:true,opacity:0.85}));arc.frustumCulled=false;arc.visible=false;scene.add(arc);
-const ropeMax=()=>G.up.rope?80:45;
+const ropeMax=()=>G.up.rope?80:45,CATCH=6.5,ASSIST=12;
+const aimRing=new THREE.Mesh(new THREE.RingGeometry(2.4,3.0,40).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xffb35c,transparent:true,opacity:0.8,depthTest:false}));aimRing.renderOrder=31;aimRing.visible=false;scene.add(aimRing);
+function itemNear(x,z,y,r){let best=null,bd=r;for(const it of items){if(!it.alive)continue;const d=Math.hypot(it.x-x,it.z-z);if(d<bd&&Math.abs(it.y-y)<6){bd=d;best=it}}return best}
 const shipVel=new V3();const flash={wood:0,water:0,food:0};
 function gain(k,n){const c=cap()[k],b=G.res[k];G.res[k]=Math.min(c,G.res[k]+n);flash[k]=1;if(G.res[k]<=b+0.01)say('Hold is full','build the cargo hold at home',3)}
 function resetHook(){HK.wait=true;HK.ph='idle';HK.it=null;HK.bucket=HK.fish=HK.cairn=false;hookMesh.visible=bucketMesh.visible=rope.visible=false;for(const t in carried)carried[t].visible=false}
@@ -347,13 +349,13 @@ function hookUpdate(dt,hand,dir,held){
   if(!held)HK.wait=false;if(HK.ph==='idle'&&held&&!HK.wait){HK.ph='aim';HK.ch=0}
   if(HK.ph==='aim'){HK.ch=Math.min(1,HK.ch+dt*1.1);const v0=dir.clone().multiplyScalar(8+26*HK.ch).add(shipVel);
     const pos=arcG.attributes.position,p=hand.clone(),v=v0.clone();let stop=false;
-    for(let i=0;i<40;i++){pos.setXYZ(i,p.x,p.y,p.z);if(!stop){for(let k=0;k<3;k++){v.y-=9.8*0.035;p.addScaledVector(v,0.035)}if(p.distanceTo(hand)>ropeMax()||p.y<Math.max(H(p.x,p.z),WL))stop=true}}
-    pos.needsUpdate=true;arc.visible=true;
-    if(!held){HK.ph='fly';HK.p.copy(hand);HK.v.copy(v0);arc.visible=false;sfx('throw')}}
-  else arc.visible=false;
-  if(HK.ph==='fly'){HK.v.y-=9.8*dt;HK.p.addScaledVector(HK.v,dt);
+    let land=null;for(let i=0;i<40;i++){pos.setXYZ(i,p.x,p.y,p.z);if(!stop){for(let k=0;k<3;k++){v.y-=9.8*0.035;p.addScaledVector(v,0.035)}if(p.distanceTo(hand)>ropeMax())stop=true;else if(p.y<Math.max(H(p.x,p.z),WL)){stop=true;land=p.clone()}}}
+    pos.needsUpdate=true;arc.visible=true;aimRing.visible=!!land;if(land){const gy=Math.max(H(land.x,land.z),WL),hit=itemNear(land.x,land.z,gy,ASSIST);aimRing.position.set(land.x,gy+0.4,land.z);aimRing.material.color.setHex(hit?0x9be27a:gy<=WL+0.01?0x5aa8e0:0xffb35c);aimRing.scale.setScalar(hit?1.15:1)}
+    if(!held){HK.ph='fly';HK.p.copy(hand);HK.v.copy(v0);arc.visible=false;aimRing.visible=false;sfx('throw')}}
+  else{arc.visible=false;aimRing.visible=false}
+  if(HK.ph==='fly'){HK.v.y-=9.8*dt;if(HK.v.y<0){const gy0=Math.max(H(HK.p.x,HK.p.z),WL),t=itemNear(HK.p.x,HK.p.z,gy0,ASSIST);if(t&&HK.p.y-t.y<25){const dx=t.x-HK.p.x,dz=t.z-HK.p.z,d=Math.hypot(dx,dz)||1;HK.v.x+=dx/d*Math.min(d,8)*dt*1.6;HK.v.z+=dz/d*Math.min(d,8)*dt*1.6}}HK.p.addScaledVector(HK.v,dt);
     if(HK.p.distanceTo(hand)>ropeMax()){HK.p.sub(hand).setLength(ropeMax()).add(hand);HK.ph='reel'}
-    else{for(const it of items){if(!it.alive)continue;if(Math.hypot(it.x-HK.p.x,it.z-HK.p.z)<4.5&&Math.abs(it.y-HK.p.y)<4){HK.it=it;it.alive=false;setInst(it,false);sparkle(it,false);carried[it.t].visible=true;HK.ph='reel';sfx('catch');hapt(0.8,80);break}}
+    else{for(const it of items){if(!it.alive)continue;if(Math.hypot(it.x-HK.p.x,it.z-HK.p.z)<CATCH&&Math.abs(it.y-HK.p.y)<5){HK.it=it;it.alive=false;setInst(it,false);sparkle(it,false);carried[it.t].visible=true;HK.ph='reel';sfx('catch');hapt(0.8,80);break}}
       if(HK.ph==='fly'&&!G.done.flag&&HK.p.distanceTo(cairn.position)<6){HK.ph='reel';HK.cairn=true;sfx('catch')}
       const gy=H(HK.p.x,HK.p.z);if(HK.ph==='fly'&&HK.p.y<=Math.max(gy,WL)+0.3){if(gy<WL){HK.bucket=true;HK.fish=R()<0.35;sfx('splash')}else sfx('thud');HK.p.y=Math.max(gy,WL)+0.3;HK.ph='reel'}}}
   if(HK.ph==='reel'){const to=hand.clone().sub(HK.p),L=to.length();
@@ -361,7 +363,7 @@ function hookUpdate(dt,hand,dir,held){
     if(held){const sp=(HK.it||HK.bucket)?13:20;if(L<1.4){collect();return}
       const gy=Math.max(H(HK.p.x,HK.p.z),WL),hd=Math.hypot(to.x,to.z);
       if(!HK.it&&!HK.bucket&&!HK.cairn&&HK.p.y<gy+1.5&&hd>Math.max(6,(hand.y-gy)*0.7)){const k=Math.min(1,sp*dt/hd);HK.p.x+=to.x*k;HK.p.z+=to.z*k;HK.p.y=Math.max(H(HK.p.x,HK.p.z),WL)+0.3;
-        for(const it of items){if(it.alive&&Math.hypot(it.x-HK.p.x,it.z-HK.p.z)<3.5&&Math.abs(it.y-HK.p.y)<3){HK.it=it;it.alive=false;setInst(it,false);sparkle(it,false);carried[it.t].visible=true;sfx('catch');hapt(0.8,80);break}}}
+        for(const it of items){if(it.alive&&Math.hypot(it.x-HK.p.x,it.z-HK.p.z)<5.5&&Math.abs(it.y-HK.p.y)<4){HK.it=it;it.alive=false;setInst(it,false);sparkle(it,false);carried[it.t].visible=true;sfx('catch');hapt(0.8,80);break}}}
       else HK.p.addScaledVector(to,Math.min(1,sp*dt/L));HK.rt=(HK.rt||0)+dt;if(HK.rt>0.09){HK.rt=0;sfx('click');hapt(0.15,8)}}}
   const on=HK.ph==='fly'||HK.ph==='reel';hookMesh.visible=rope.visible=on;
   if(on){hookMesh.position.copy(HK.p);const rp=ropeG.attributes.position;rp.setXYZ(0,hand.x,hand.y,hand.z);rp.setXYZ(1,HK.p.x,HK.p.y,HK.p.z);rp.needsUpdate=true;
