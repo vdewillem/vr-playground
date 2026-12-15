@@ -10,6 +10,8 @@ Small WebXR experiments, served with GitHub Pages: https://vdewillem.github.io/v
 - `notes/` — FIELD NOTES inbox: open it on your computer while you play. In a game, hold X on the left controller (desktop: N) and talk; the note arrives here with a snapshot of what you saw and the game state, can be transcribed in the browser, and downloaded as a zip. Games plug in `shared/fieldnotes.js` (AEROSTAT so far). Add `?notes=local` to a game and the inbox to test in one browser without the network.
 
 Add a new experiment as its own folder with an `index.html` and link it from the root `index.html`.
+
+The root page is sorted by last change, newest on top. When you add or change an experiment: move its card to the top, update its date, and add or refresh a 480x270 screenshot or graphic in `thumbs/<folder>.jpg` (or `.svg`).
 - `sfeer/` — SFEER, an atmosphere sampler with nine portal worlds (raymarching, splats, point clouds; single HTML file, three.js from CDN)
 - `aerostat/` — AEROSTAT, a calm VR zeppelin flight over a splat forest with mooring goals (single HTML file, three.js from CDN)
 - `plafond/` — Plafondsferen, not VR: ambient scenes for a ceiling projector, played as pre-rendered 720p MP4 loops so weak TV browsers cope; `plafond/live/` is the WebGL shader page the loops were rendered from
