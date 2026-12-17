@@ -112,7 +112,7 @@ async function render(){
     <div><h3><span class="g">${esc(gname(n.game))}</span> Note ${nr.get(n.id)} <span class="m">${when(n.t)} · ${n.session==='vr'?'in VR':'desktop'} · ${n.dur}s${n.sent===false?' · not yet in the inbox':''}</span></h3>
       ${n.audio?`<audio controls preload="metadata" src="${url(n.id,'a',n.audio)}"></audio>`:'<p style="color:var(--dim);margin:6px 0">No voice recorded for this note.</p>'}
       <textarea placeholder="${n.audio?'Transcript appears here. You can also type or correct it.':'Type what you meant here.'}">${esc(n.text)}</textarea>
-      <div class="acts"><button data-a="chat" class="main">Copy for chat</button>${n.audio?'<button data-a="tr">Transcribe</button>':''}${n.image?'<button data-a="pic">Copy picture</button>':''}<button data-a="done">${n.done?'Not finished':'Finished'}</button><button data-a="del">Delete</button></div>
+      <div class="acts"><button data-a="chat" class="main">Copy for chat</button>${n.audio?'<button data-a="tr">Transcribe</button>':''}<button data-a="done">${n.done?'Not finished':'Finished'}</button><button data-a="del">Delete</button></div>
       <details><summary>Game state at that moment</summary><table>${flat(n.state||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table></details></div></article>`).join(''):'<div class="empty">No notes yet. Put on the headset, hold <b>X</b> and talk.</div>';
   $('zip').disabled=!shown.length}
 $('fgame').onchange=render;$('fdone').onchange=render;
@@ -124,7 +124,12 @@ $('list').addEventListener('click',async e=>{const b=e.target.closest('button[da
   else if(b.dataset.a==='tr')queueTranscribe(id,true)
   else if(b.dataset.a==='chat'){const md=(await markdown([n],false)).replace(/^# Field notes\n\n/,'');
     const head=`Feedback uit mijn VR-sessie van ${gname(n.game)} (repo vdewillem/vr-playground, map ${n.game}/). Wat ik zei, en daaronder de toestand van de game op dat moment:`+(n.audio&&!n.text?' (nog niet uitgeschreven)':'');
-    try{await navigator.clipboard.writeText(head+'\n\n'+md.trim()+'\n');done(b,'Copied ✓')}catch(e){done(b,'Copy failed')}}
+    const txt=head+'\n\n'+md.trim()+'\n';
+    // text and screenshot go on the clipboard together, so one paste brings both
+    const item={'text/plain':new Blob([txt],{type:'text/plain'})};
+    if(n.image)item['image/png']=toPng(n.image);
+    try{await navigator.clipboard.write([new ClipboardItem(item)]);done(b,'Copied ✓')}
+    catch(e){try{await navigator.clipboard.writeText(txt);done(b,'Copied text only')}catch(e2){done(b,'Copy failed')}}}
   else if(b.dataset.a==='pic'){try{await navigator.clipboard.write([new ClipboardItem({'image/png':toPng(n.image)})]);done(b,'Copied ✓')}catch(e){done(b,'Copy failed')}}});
 // the clipboard only takes PNG pictures, so the JPEG snapshot is redrawn as PNG
 async function toPng(blob){const bm=await createImageBitmap(blob),c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);
