@@ -517,7 +517,7 @@ for(let i=0;i<2;i++){const c=renderer.xr.getController(i);rig.add(c);const grip=
   const line=new THREE.Line(laserG,new THREE.LineBasicMaterial({color:0xffb35c}));line.visible=false;c.add(line);
   const hand=new THREE.Mesh(new THREE.SphereGeometry(0.03,10,8),new THREE.MeshStandardMaterial({color:0xe8d8b8,roughness:0.6}));grip.add(hand);
   const ring=new THREE.Mesh(new THREE.RingGeometry(0.16,0.22,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xffb35c,depthTest:false}));ring.visible=false;ring.renderOrder=30;Z.add(ring);
-  const st={c,grip,line,ring,src:null,prev:[],held:null,turnArmed:true,last:0,tgt:null};c.addEventListener('connected',e=>st.src=e.data);c.addEventListener('disconnected',()=>st.src=null);ctrls.push(st)}
+  const st={c,grip,line,ring,src:null,prev:[],held:null,turnArmed:true,last:0,tgt:null};c.addEventListener('connected',e=>{st.src=e.data;st.stickOk=false;st.prev=[]});c.addEventListener('disconnected',()=>{if(st.held)release(st);st.src=null;st.stickOk=false});ctrls.push(st)}
 const tmp=new V3(),tmp2=new V3(),UP=new V3(0,1,0);
 function pulse(s,v=0.4,ms=40){try{s.src.gamepad.hapticActuators[0].pulse(v,ms)}catch(e){}}
 function hapt(v,ms){for(const s of ctrls)if(s.src&&s.src.handedness==='right')pulse(s,v,ms)}
@@ -525,6 +525,8 @@ function tryGrab(s){s.grip.getWorldPosition(tmp);
   const wl=Z.worldToLocal(tmp.clone()).sub(wheel.position);if(Math.abs(Math.hypot(wl.x,wl.y)-0.42)<0.16&&Math.abs(wl.z)<0.16){s.held='wheel';s.last=Math.atan2(wl.y,wl.x);pulse(s);return}
   for(const L of[LT,LA]){L.k.getWorldPosition(tmp2);if(tmp.distanceTo(tmp2)<0.17){s.held=L;L.held=s;pulse(s);return}}}
 function holdUpdate(s,dt){s.grip.getWorldPosition(tmp);
+  if(s.held==='wheel'){const wl=Z.worldToLocal(tmp.clone()).sub(wheel.position);if(Math.abs(Math.hypot(wl.x,wl.y)-0.42)>0.4||Math.abs(wl.z)>0.4){release(s);return}}
+  else if(s.held){s.held.k.getWorldPosition(tmp2);if(tmp.distanceTo(tmp2)>0.4){release(s);return}}
   if(s.held==='wheel'){const before=F.wheel;const wl=Z.worldToLocal(tmp.clone()).sub(wheel.position),a=Math.atan2(wl.y,wl.x);let d=a-s.last;d=Math.atan2(Math.sin(d),Math.cos(d));s.last=a;F.wheel=clamp(F.wheel+d,-Math.PI*2.5,Math.PI*2.5);if(Math.abs(d)>0.05)pulse(s,0.1,10);if(Math.sign(before)!==Math.sign(F.wheel)&&before!==0){pulse(s,0.7,50);clickRudder()}}
   else if(s.held){const L=s.held,l=Z.worldToLocal(tmp.clone()).sub(L.p.position),th=clamp(Math.atan2(-l.z,Math.max(0.05,l.y)),-0.75,0.75);
     if(L===LT&&Math.abs(th)<0.12){if(L.th!==0){pulse(s,0.6,40);clickRudder()}L.th=0}else L.th+=(th-L.th)*Math.min(1,dt*14)}}
@@ -538,7 +540,7 @@ addEventListener('keydown',e=>{keys.add(e.code);if(!desk)return;if(e.code==='Key
   const n=['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);if(n>=0)buy(n)});addEventListener('keyup',e=>keys.delete(e.code));
 if(navigator.xr){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{$('bvr').disabled=!ok;$('vrnote').textContent=ok?'Headset found.':'No VR headset found. Play on desktop, or open this page in the Quest browser.'}).catch(()=>{$('vrnote').textContent='WebXR is not available in this window.'})}
 else $('vrnote').textContent='This browser has no WebXR. Open the page in the Quest browser for VR.';
-$('bvr').onclick=async()=>{initAudio();AC&&AC.resume();try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});await renderer.xr.setSession(s);desk=false;$('start').style.display='none';
+$('bvr').onclick=async()=>{initAudio();AC&&AC.resume();try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});await renderer.xr.setSession(s);for(const c of ctrls){c.stickOk=false;if(c.held)release(c)}LA.th=0;desk=false;$('start').style.display='none';
   s.addEventListener('end',()=>{$('start').style.display='grid'})}catch(e){$('vrnote').textContent='Could not start VR: '+e.message}};
 $('bdesk').onclick=()=>{initAudio();AC&&AC.resume();desk=true;$('start').style.display='none';$('hud').style.display='block';$('cross').style.display='block';cvs.requestPointerLock?.()};
 window.__dbg={G,F,SITES,items,HK,pc:()=>ic.toDataURL(),look:(p,y)=>{pitch=p;yaw=y},set:o=>Object.assign(F,o),hold:v=>{mouseHeld=v}};
@@ -567,7 +569,8 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
   let stickYaw=0,stickClimb=null,hookHeld=false,haveHand=false;boardHover=-1;
   if(xr){for(const s of ctrls){if(!s.src||!s.src.gamepad)continue;const gp=s.src.gamepad,b=gp.buttons,pr=i=>!!(b[i]&&b[i].pressed),edge=i=>pr(i)&&!s.prev[i];
       if(edge(1))tryGrab(s);if(!pr(1)&&s.held)release(s);if(s.held)holdUpdate(s,dt);
-      const ax=gp.axes.length>=4?gp.axes[2]:0,ay=gp.axes.length>=4?gp.axes[3]:0,right=s.src.handedness==='right';
+      let ax=gp.axes.length>=4?gp.axes[2]:0,ay=gp.axes.length>=4?gp.axes[3]:0;const right=s.src.handedness==='right';
+      if(!s.stickOk){if(Math.hypot(ax,ay)<0.2)s.stickOk=true;else{ax=0;ay=0}}
       s.c.getWorldPosition(O);D.set(0,0,-1).transformDirection(s.c.matrixWorld);
       if(right){if(Math.abs(ax)>0.15)stickYaw=-ax;if(Math.abs(ay)>0.15)stickClimb=-ay;
         if(board.visible){ray.set(O,D);const h=ray.intersectObject(board)[0];if(h){const py=(1-h.uv.y)*560;boardHover=py<70?-1:clamp(Math.floor((py-70)/120),0,3)}
