@@ -122,14 +122,16 @@ $('list').addEventListener('click',async e=>{const b=e.target.closest('button[da
   if(b.dataset.a==='del'){await deleteNote(id);await render();undoBar(n)}
   else if(b.dataset.a==='done'){n.done=!n.done;await putNote(n);render()}
   else if(b.dataset.a==='tr')queueTranscribe(id,true)
-  else if(b.dataset.a==='chat'){const md=(await markdown([n],false)).replace(/^# Field notes\n\n/,'');
-    const head=`Feedback uit mijn VR-sessie van ${gname(n.game)} (repo vdewillem/vr-playground, map ${n.game}/). Wat ik zei, en daaronder de toestand van de game op dat moment:`+(n.audio&&!n.text?' (nog niet uitgeschreven)':'');
-    const txt=head+'\n\n'+md.trim()+'\n';
-    // text and screenshot go on the clipboard together, so one paste brings both
-    const item={'text/plain':new Blob([txt],{type:'text/plain'})};
-    if(n.image)item['image/png']=toPng(n.image);
-    try{await navigator.clipboard.write([new ClipboardItem(item)]);done(b,'Copied ✓')}
-    catch(e){try{await navigator.clipboard.writeText(txt);done(b,'Copied text only')}catch(e2){done(b,'Copy failed')}}}
+  else if(b.dataset.a==='chat'){
+    // the chat takes only one thing per paste: first the text, then (second click) the screenshot
+    if(b.dataset.step==='pic'){clearTimeout(b._t);b.dataset.step='';
+      try{await navigator.clipboard.write([new ClipboardItem({'image/png':toPng(n.image)})]);b.textContent='Picture copied ✓'}catch(e){b.textContent='Copy failed'}
+      setTimeout(()=>b.textContent='Copy for chat',1800);return}
+    const md=(await markdown([n],false)).replace(/^# Field notes\n\n/,'');
+    const head=`Feedback uit mijn VR-sessie van ${gname(n.game)} (repo vdewillem/vr-playground, map ${n.game}/). Wat ik zei, en daaronder de toestand van de game op dat moment`+(n.image?' (screenshot volgt)':'')+':'+(n.audio&&!n.text?' (nog niet uitgeschreven)':'');
+    try{await navigator.clipboard.writeText(head+'\n\n'+md.trim()+'\n')}catch(e){done(b,'Copy failed');return}
+    if(!n.image){done(b,'Copied ✓');return}
+    b.dataset.step='pic';b.textContent='Text copied ✓ · now copy picture';clearTimeout(b._t);b._t=setTimeout(()=>{b.dataset.step='';b.textContent='Copy for chat'},30000)}
   else if(b.dataset.a==='pic'){try{await navigator.clipboard.write([new ClipboardItem({'image/png':toPng(n.image)})]);done(b,'Copied ✓')}catch(e){done(b,'Copy failed')}}});
 // the clipboard only takes PNG pictures, so the JPEG snapshot is redrawn as PNG
 async function toPng(blob){const bm=await createImageBitmap(blob),c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);
