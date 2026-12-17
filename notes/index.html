@@ -55,7 +55,6 @@ main{max-width:1100px;margin:0 auto;padding:16px 24px 60px}
   <select id="model" title="Speech recognition model, runs in this browser"><option value="Xenova/whisper-small">accurate (~250 MB once)</option><option value="Xenova/whisper-base">fast (~80 MB once)</option></select>
   <label style="color:var(--dim);font-size:14px"><input type="checkbox" id="auto" checked> transcribe new notes</label>
   <button id="tall">Transcribe all</button>
-  <button id="copy" class="main" title="Copies all notes shown, with a short intro, ready to paste in a Claude chat">Copy for chat</button>
   <button id="zip" title="Zip with the notes, pictures and voice clips">Download zip</button>
 </div><div style="padding-top:0"><span id="asrst"></span></div></div>
 <main id="list"><div class="empty">No notes yet.</div></main>
@@ -113,9 +112,9 @@ async function render(){
     <div><h3><span class="g">${esc(gname(n.game))}</span> Note ${nr.get(n.id)} <span class="m">${when(n.t)} · ${n.session==='vr'?'in VR':'desktop'} · ${n.dur}s${n.sent===false?' · not yet in the inbox':''}</span></h3>
       ${n.audio?`<audio controls preload="metadata" src="${url(n.id,'a',n.audio)}"></audio>`:'<p style="color:var(--dim);margin:6px 0">No voice recorded for this note.</p>'}
       <textarea placeholder="${n.audio?'Transcript appears here. You can also type or correct it.':'Type what you meant here.'}">${esc(n.text)}</textarea>
-      <div class="acts">${n.audio?'<button data-a="tr">Transcribe</button>':''}${n.image?'<button data-a="pic">Copy picture</button>':''}<button data-a="done">${n.done?'Not finished':'Finished'}</button><button data-a="del">Delete</button></div>
+      <div class="acts"><button data-a="chat" class="main">Copy for chat</button>${n.audio?'<button data-a="tr">Transcribe</button>':''}${n.image?'<button data-a="pic">Copy picture</button>':''}<button data-a="done">${n.done?'Not finished':'Finished'}</button><button data-a="del">Delete</button></div>
       <details><summary>Game state at that moment</summary><table>${flat(n.state||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table></details></div></article>`).join(''):'<div class="empty">No notes yet. Put on the headset, hold <b>X</b> and talk.</div>';
-  $('zip').disabled=$('copy').disabled=!shown.length}
+  $('zip').disabled=!shown.length}
 $('fgame').onchange=render;$('fdone').onchange=render;
 function flashNote(id){const el=document.querySelector(`[data-id="${CSS.escape(id)}"]`);if(el){el.style.borderColor='var(--acc)';setTimeout(()=>el.style.borderColor='',2500)}}
 $('list').addEventListener('change',async e=>{if(e.target.tagName!=='TEXTAREA')return;const id=e.target.closest('.note').dataset.id,n=await getNote(id);n.text=e.target.value;await putNote(n)});
@@ -123,6 +122,9 @@ $('list').addEventListener('click',async e=>{const b=e.target.closest('button[da
   if(b.dataset.a==='del'){await deleteNote(id);await render();undoBar(n)}
   else if(b.dataset.a==='done'){n.done=!n.done;await putNote(n);render()}
   else if(b.dataset.a==='tr')queueTranscribe(id,true)
+  else if(b.dataset.a==='chat'){const md=(await markdown([n],false)).replace(/^# Field notes\n\n/,'');
+    const head=`Feedback uit mijn VR-sessie van ${gname(n.game)} (repo vdewillem/vr-playground, map ${n.game}/). Wat ik zei, en daaronder de toestand van de game op dat moment:`+(n.audio&&!n.text?' (nog niet uitgeschreven)':'');
+    try{await navigator.clipboard.writeText(head+'\n\n'+md.trim()+'\n');done(b,'Copied ✓')}catch(e){done(b,'Copy failed')}}
   else if(b.dataset.a==='pic'){try{await navigator.clipboard.write([new ClipboardItem({'image/png':toPng(n.image)})]);done(b,'Copied ✓')}catch(e){done(b,'Copy failed')}}});
 // the clipboard only takes PNG pictures, so the JPEG snapshot is redrawn as PNG
 async function toPng(blob){const bm=await createImageBitmap(blob),c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);
@@ -173,14 +175,6 @@ async function markdown(list,withFiles){await numbering();const out=['# Field no
     if(withFiles){if(n.image)out.push(`![what I saw](note-${k}.jpg)`);if(n.audio)out.push(`Voice: note-${k}.${ext(n.audioType)}`);out.push('')}
     for(const[a,b]of flat(n.state||{}))out.push(`- ${a}: ${b}`);out.push('')}
   return out.join('\n')}
-$('copy').onclick=async()=>{const list=shown;if(!list.length)return;
-  const games=[...new Set(list.map(n=>n.game))],names=games.map(gname).join(', '),dirs=games.map(g=>g+'/').join(', ');
-  const nt=list.filter(n=>n.audio&&!n.text).length;
-  const head=[`Feedback uit mijn VR-sessie van ${names} (repo vdewillem/vr-playground, map ${dirs}).`,
-    `Per notitie staat wat ik zei, en daaronder de toestand van de game op dat moment (waar ik was, wat ik vasthield, waar ik keek).`,
-    `Kun je ze overlopen en aanpassen wat je kan? Laat weten waar je twijfelt.`+(nt?` (${nt} notitie${nt>1?'s zijn':' is'} nog niet uitgeschreven.)`:''),''].join('\n');
-  const md=head+'\n'+(await markdown(list,false)).replace(/^# Field notes\n\n/,'');
-  try{await navigator.clipboard.writeText(md);done($('copy'),`Copied ${list.length} note${list.length>1?'s':''} ✓`)}catch(e){alert('Copy failed: '+e.message)}};
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
 const crc32=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
 function zip(files){const enc=new TextEncoder(),parts=[],cen=[];let off=0;const d=new Date(),dt=((d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1)),dd=(((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate());
