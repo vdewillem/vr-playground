@@ -49,7 +49,7 @@ canvas{display:block}
     <button id="bview">Camera</button>
   </div>
 </div>
-<div id="tip">Slepen = draaien · scrollen = zoomen<br>Schematisch model, maten bij benadering<br>In VR: trekker = pauze</div>
+<div id="tip">Slepen = draaien · scrollen = zoomen<br>Schematisch model, maten bij benadering<br>Rechtse muur doorzichtig getekend<br>In VR: trekker = pauze</div>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -96,13 +96,12 @@ function cyl(r, len, mat, x, y, z, parent, axis = 'y', seg = 24) {
   m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m;
 }
 
-// ---------- stairs (top landing at z<0, going down towards +z; wall at -x, open side at +x) ----------
+// ---------- stairs (top landing at z<0, going down towards +z; a wall on both sides, the +x one drawn see-through) ----------
 const N = 6, R = 0.18, G = 0.23, W = 0.85, H = N * R, NOSE = 0.015;
 const Y = k => H - k * R;            // height of level k (0 = landing, N = floor)
 const ZE = k => (k - 1) * G;         // riser face in front of level k-1
 const EZ = k => ZE(k) + NOSE;        // drop line (tip of the nosing)
 function surfaceY(x, z) {
-  if (x > W / 2) return 0;
   if (z < EZ(1)) return H;
   for (let k = 1; k < N; k++) if (z < EZ(k + 1)) return Y(k);
   return 0;
@@ -117,11 +116,14 @@ const mWood = M(0x7d5c3e, { roughness: 0.55 }), mRiser = M(0xcbc2b2, { roughness
     box(W, 0.03, zB - zA + NOSE, mWood, 0, yk - 0.015, (zA + zB + NOSE) / 2, scene);
   }
   box(0.1, 2.5, 3.6, M(0xefece6, { roughness: 0.95 }), -W / 2 - 0.05, 1.25, 0.6, scene);
-  // handrail on the open side
-  const mRail = M(0x4a3626, { roughness: 0.5 }), xr = W / 2 + 0.035;
-  const p1 = new THREE.Vector3(xr, H + 0.9, -0.06), p2 = new THREE.Vector3(xr, 0.9, ZE(N) + 0.1);
-  box(0.045, H + 0.92, 0.045, mRail, xr, (H + 0.92) / 2, -0.06, scene);
-  box(0.045, 0.92, 0.045, mRail, xr, 0.46, ZE(N) + 0.1, scene);
+  // second wall, see-through so you can look in from the side
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.5, 3.6), new THREE.MeshStandardMaterial({ color: 0xefece6, transparent: true, opacity: 0.16, roughness: 0.9, depthWrite: false }));
+  glass.position.set(W / 2 + 0.05, 1.25, 0.6); glass.renderOrder = 5; scene.add(glass);
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(glass.geometry), new THREE.LineBasicMaterial({ color: 0x8a8f94 }));
+  edges.position.copy(glass.position); scene.add(edges);
+  // handrail on the solid wall
+  const mRail = M(0x4a3626, { roughness: 0.5 }), xr = -W / 2 + 0.05;
+  const p1 = new THREE.Vector3(xr, H + 0.9, -0.2), p2 = new THREE.Vector3(xr, 0.9, ZE(N) + 0.2);
   const rail = box(0.04, 0.045, p1.distanceTo(p2), mRail, 0, 0, 0, scene);
   rail.position.copy(p1).lerp(p2, 0.5); rail.lookAt(p2);
 }
@@ -163,7 +165,7 @@ function seedHair() {
     const r = Math.random();
     let x = (Math.random() - 0.5) * (W - 0.012), z = ZE(k) + 0.004 + Math.random() * 0.236;
     if (r < 0.14) z = ZE(k) + 0.003 + Math.random() * 0.014;          // drifts against the riser
-    else if (r < 0.2) x = -W / 2 + 0.004 + Math.random() * 0.012;     // and against the wall
+    else if (r < 0.22) x = (r < 0.18 ? -1 : 1) * (W / 2 - 0.004 - Math.random() * 0.012);   // and against both walls
     const h = { k, x, z, y: Y(k) + 0.0018, rot: Math.random() * 6.3, s: 0.6 + Math.random() * 1.0, c: HCOL[(Math.random() * HCOL.length) | 0], on: true };
     hairs.push(h);
     dummy.position.set(h.x, h.y, h.z); dummy.rotation.set(0, h.rot, 0); dummy.scale.setScalar(h.s); dummy.updateMatrix();
@@ -280,7 +282,7 @@ function drawCaption(text) {
 const yFor = p => Math.max(0, ROLL_R + (WR - ROLL_R) * Math.cos(p) + ROLL_Z * Math.sin(p) - WR);
 const START = { x: 0, y: H, z: -0.3, yaw: 0, pitch: 0 };
 const S = { ...START };
-const XL = -W / 2 + 0.145, XR = W / 2 - 0.16, Q = Math.PI / 2;
+const XL = -W / 2 + 0.145, XR = W / 2 - 0.145, Q = Math.PI / 2;
 const steps = [];
 const add = (d, t, fn, to, o = {}) => steps.push({ d, t, fn, to, ...o });
 const pct = () => Math.round(100 * picked / hairs.length);
@@ -294,15 +296,15 @@ for (let k = 1; k <= N; k++) {
   if (last) break;
   const p = 'Trede ' + k + ' van ' + (N - 1) + ': ';
   add(0.9, f ? 'Kwartslag draaien. De kleefrol staat nu dwars over bijna de hele trede.' : p + 'kwartslag draaien.', ['rij'], { yaw: -Q });
-  add(1.5, f ? 'Vegen tot tegen de muur. De kleefrol rolt mee en pakt het kattenhaar op.' : p + 'vegen tot tegen de muur.', ['rij', 'rol'], { x: XL });
+  add(1.5, f ? 'Vegen tot tegen de eerste muur. De kleefrol rolt mee en pakt het kattenhaar op.' : p + 'vegen tot tegen de eerste muur.', ['rij', 'rol'], { x: XL });
   add(0.9, f ? 'Een stukje achteruit, weg van de muur.' : p + 'achteruit.', ['rij'], { x: -0.12 });
   add(1.4, f ? 'Halve draai, met de neus even boven de trederand.' : p + 'halve draai.', ['rij'], { yaw: Q });
-  add(1.9, f ? 'Vegen naar de open kant. Daar ziet de sensor de zijrand en stopt de robot.' : p + 'vegen naar de open kant.', ['rij', 'rol', 'sensor'], { x: XR });
+  add(1.9, f ? 'Vegen tot tegen de andere muur. Zo is de trede over de hele breedte gedaan.' : p + 'vegen tot tegen de andere muur.', ['rij', 'rol'], { x: XR });
   add(1.2, f ? 'Achteruit naar het midden, waar het touw hangt.' : p + 'terug naar het midden.', ['rij'], { x: 0 });
   add(0.9, f ? 'Kwartslag terug: de neus wijst weer naar beneden.' : p + 'neus naar beneden.', ['rij'], { yaw: 0 });
 }
 add(3.6, () => 'Beneden. ' + pct() + '% van het haar zit op de kleefrol: vel eraf trekken en de robot terug naar boven dragen.', ['rol']);
-add(4.2, 'Wat blijft liggen: het randje tegen het stootbord, tegen de muur en helemaal vooraan op de trede. Daar komt de rol niet.', []);
+add(4.2, 'Wat blijft liggen: het randje tegen het stootbord, tegen de twee muren en helemaal vooraan op de trede. Daar komt de rol niet.', []);
 
 let si = -1, st = 0, from = {}, target = {}, paused = false, speed = 1;
 const $ = id => document.getElementById(id);
