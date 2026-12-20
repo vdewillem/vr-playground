@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TRAPVEGER — conceptanimatie</title>
+<style>
+:root{--ink:#e6f4ff;--mut:#8fb0c8;--card:rgba(6,17,28,.84);--line:#2c6a88;--rij:#ff9d3c;--lier:#3cc8f0;--sensor:#ff6b5e;--rol:#4ddc8c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b1620;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+canvas{display:block}
+#hud{position:fixed;left:14px;top:14px;width:min(350px,calc(100vw - 28px));background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+#hud h1{margin:0;font-size:18px;letter-spacing:.16em}
+#hud p{margin:4px 0 10px;color:var(--mut);font-size:13px}
+#now{min-height:4.4em;font-size:15px;margin:0 0 10px;color:var(--ink)}
+.fn{display:flex;gap:6px;margin-bottom:8px}
+.fn span{flex:1;text-align:center;border:1px solid var(--line);border-radius:8px;padding:5px 2px;font-size:11px;color:var(--mut);transition:all .2s}
+.fn b{display:block;font-size:13px}
+#fn-rij b{color:var(--rij)}#fn-lier b{color:var(--lier)}#fn-sensor b{color:var(--sensor)}#fn-rol b{color:var(--rol)}
+#fn-rij.on{border-color:var(--rij);background:rgba(255,157,60,.16);color:var(--ink)}
+#fn-lier.on{border-color:var(--lier);background:rgba(60,200,240,.16);color:var(--ink)}
+#fn-sensor.on{border-color:var(--sensor);background:rgba(255,107,94,.16);color:var(--ink)}
+#fn-rol.on{border-color:var(--rol);background:rgba(77,220,140,.16);color:var(--ink)}
+#count{font-size:13px;color:var(--mut);margin:0 0 10px}
+#count b{color:var(--ink)}
+.btns{display:flex;gap:8px}
+.btns button{flex:1;font:inherit;font-size:13px;cursor:pointer;border:1px solid var(--line);border-radius:9px;background:#0d2233;color:var(--ink);padding:8px 6px}
+.btns button:hover{border-color:#3fe0ff}
+#tip{position:fixed;right:14px;top:14px;color:var(--mut);font-size:12px;text-align:right;text-shadow:0 0 4px #0b1620}
+@media (max-width:560px){#tip{display:none}#hud{padding:10px 12px}#now{font-size:14px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="hud">
+  <h1>TRAPVEGER</h1>
+  <p>Concept met LEGO Boost 17101: de hub rijdt, de losse motor is een lier, een kleefrol pakt het kattenhaar.</p>
+  <div id="now"></div>
+  <div class="fn">
+    <span id="fn-rij"><b>RIJDEN</b>hub, 2 motoren</span>
+    <span id="fn-lier"><b>LIER</b>losse motor</span>
+    <span id="fn-sensor"><b>SENSOR</b>ziet de rand</span>
+    <span id="fn-rol"><b>KLEEFROL</b>pakt haar</span>
+  </div>
+  <div id="count"></div>
+  <div class="btns">
+    <button id="bpause">Pauze</button>
+    <button id="bspeed">Snelheid 1×</button>
+    <button id="bview">Camera</button>
+  </div>
+</div>
+<div id="tip">Slepen = draaien · scrollen = zoomen<br>Schematisch model, maten bij benadering<br>In VR: trekker = pauze</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xc3c8cc);
+scene.fog = new THREE.Fog(0xc3c8cc, 10, 30);
+
+const rig = new THREE.Group();
+scene.add(rig);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.03, 80);
+rig.add(camera);
+
+scene.add(new THREE.HemisphereLight(0xf4f1ea, 0x6b5f52, 1.15));
+const sun = new THREE.DirectionalLight(0xfff0dc, 1.9);
+sun.position.set(3.2, 5.5, 3.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6, near: 1, far: 16 });
+sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.004;
+scene.add(sun);
+
+const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.05, ...o });
+function box(w, h, d, mat, x, y, z, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  parent.add(m); return m;
+}
+function cyl(r, len, mat, x, y, z, parent, axis = 'y', seg = 24) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), mat);
+  if (axis === 'z') m.rotation.x = Math.PI / 2;
+  if (axis === 'x') m.rotation.z = Math.PI / 2;
+  m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m;
+}
+
+// ---------- stairs (top landing at z<0, going down towards +z; wall at -x, open side at +x) ----------
+const N = 6, R = 0.18, G = 0.23, W = 0.85, H = N * R, NOSE = 0.015;
+const Y = k => H - k * R;            // height of level k (0 = landing, N = floor)
+const ZE = k => (k - 1) * G;         // riser face in front of level k-1
+const EZ = k => ZE(k) + NOSE;        // drop line (tip of the nosing)
+function surfaceY(x, z) {
+  if (x > W / 2) return 0;
+  if (z < EZ(1)) return H;
+  for (let k = 1; k < N; k++) if (z < EZ(k + 1)) return Y(k);
+  return 0;
+}
+const mWood = M(0x7d5c3e, { roughness: 0.55 }), mRiser = M(0xcbc2b2, { roughness: 0.8 });
+{
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), M(0x9b9184, { roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  for (let k = 0; k < N; k++) {
+    const zA = k === 0 ? -0.9 : ZE(k), zB = ZE(k + 1), yk = Y(k);
+    box(W, yk - 0.03, zB - zA, mRiser, 0, (yk - 0.03) / 2, (zA + zB) / 2, scene);
+    box(W, 0.03, zB - zA + NOSE, mWood, 0, yk - 0.015, (zA + zB + NOSE) / 2, scene);
+  }
+  box(0.1, 2.5, 3.6, M(0xefece6, { roughness: 0.95 }), -W / 2 - 0.05, 1.25, 0.6, scene);
+  // handrail on the open side
+  const mRail = M(0x4a3626, { roughness: 0.5 }), xr = W / 2 + 0.035;
+  const p1 = new THREE.Vector3(xr, H + 0.9, -0.06), p2 = new THREE.Vector3(xr, 0.9, ZE(N) + 0.1);
+  box(0.045, H + 0.92, 0.045, mRail, xr, (H + 0.92) / 2, -0.06, scene);
+  box(0.045, 0.92, 0.045, mRail, xr, 0.46, ZE(N) + 0.1, scene);
+  const rail = box(0.04, 0.045, p1.distanceTo(p2), mRail, 0, 0, 0, scene);
+  rail.position.copy(p1).lerp(p2, 0.5); rail.lookAt(p2);
+}
+
+// ---------- anchor + cat on the landing ----------
+const ANCHOR = new THREE.Vector3(0, H + 0.085, -0.62);
+box(0.09, 0.07, 0.09, M(0xd85a30), 0, H + 0.035, -0.62, scene);
+cyl(0.006, 0.03, M(0x8a9199, { metalness: 0.8, roughness: 0.3 }), 0, H + 0.08, -0.62, scene);
+
+const cat = new THREE.Group(); cat.position.set(-0.25, H, -0.6); cat.rotation.y = 0.35; scene.add(cat);
+const catHead = new THREE.Group(); catHead.position.set(0, 0.275, 0.045); cat.add(catHead);
+let catTail;
+{
+  const mFur = M(0x6e6a67, { roughness: 0.95 }), mEye = new THREE.MeshStandardMaterial({ color: 0xc9d94a, emissive: 0x39400c });
+  const sph = (r, sx, sy, sz, x, y, z, parent, mat = mFur) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+  sph(0.1, 0.85, 1.2, 1.0, 0, 0.118, 0, cat);
+  sph(0.06, 0.9, 1.3, 0.9, 0, 0.17, 0.045, cat);
+  sph(0.064, 1, 0.92, 0.95, 0, 0, 0, catHead);
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.045, 4), mFur); ear.position.set(s * 0.036, 0.062, 0); ear.castShadow = true; catHead.add(ear);
+    sph(0.009, 1, 1, 0.6, s * 0.025, 0.008, 0.056, catHead, mEye);
+    sph(0.022, 1, 1.3, 1.2, s * 0.045, 0.03 - 0.275, 0.085 - 0.045, catHead);
+  }
+  const tc = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.03, -0.08), new THREE.Vector3(0.11, 0.02, -0.07), new THREE.Vector3(0.16, 0.02, 0.03), new THREE.Vector3(0.12, 0.025, 0.12)]);
+  catTail = new THREE.Mesh(new THREE.TubeGeometry(tc, 16, 0.014, 8), mFur); catTail.castShadow = true; cat.add(catTail);
+}
+
+// ---------- cat hair on the treads ----------
+const HAIR_PER_TREAD = 70, HCOL = [0xf4f1ea, 0xd6d1c8, 0xa9a39b, 0xe0a060];
+const hairGeo = new THREE.TorusGeometry(0.009, 0.0012, 4, 7, Math.PI * 1.2); hairGeo.rotateX(Math.PI / 2);
+const hairMesh = new THREE.InstancedMesh(hairGeo, new THREE.MeshBasicMaterial(), HAIR_PER_TREAD * (N - 1));
+hairMesh.frustumCulled = false; scene.add(hairMesh);
+const hairs = []; let picked = 0;
+const dummy = new THREE.Object3D(), tmpC = new THREE.Color();
+function seedHair() {
+  hairs.length = 0; picked = 0;
+  let i = 0;
+  for (let k = 1; k < N; k++) for (let j = 0; j < HAIR_PER_TREAD; j++, i++) {
+    const r = Math.random();
+    let x = (Math.random() - 0.5) * (W - 0.012), z = ZE(k) + 0.004 + Math.random() * 0.236;
+    if (r < 0.14) z = ZE(k) + 0.003 + Math.random() * 0.014;          // drifts against the riser
+    else if (r < 0.2) x = -W / 2 + 0.004 + Math.random() * 0.012;     // and against the wall
+    const h = { k, x, z, y: Y(k) + 0.0018, rot: Math.random() * 6.3, s: 0.6 + Math.random() * 1.0, c: HCOL[(Math.random() * HCOL.length) | 0], on: true };
+    hairs.push(h);
+    dummy.position.set(h.x, h.y, h.z); dummy.rotation.set(0, h.rot, 0); dummy.scale.setScalar(h.s); dummy.updateMatrix();
+    hairMesh.setMatrixAt(i, dummy.matrix); hairMesh.setColorAt(i, tmpC.setHex(h.c));
+  }
+  hairMesh.instanceMatrix.needsUpdate = true; hairMesh.instanceColor.needsUpdate = true;
+}
+
+// ---------- robot (origin: middle of the wheel axle at floor level, +z = forward) ----------
+const WR = 0.028, ROLL_R = 0.025, ROLL_Z = 0.115, ROLL_HALF = 0.1;
+const mWhite = M(0xe4e7ea, { roughness: 0.45 }), mAzure = M(0x2fb5e0, { roughness: 0.45 }), mOrange = M(0xf28a1e, { roughness: 0.45 });
+const mGrey = M(0x8d949b, { roughness: 0.5 }), mTyre = M(0x17191c, { roughness: 0.85 });
+const bot = new THREE.Group(); scene.add(bot);            // position + yaw
+const body = new THREE.Group(); body.position.y = WR; bot.add(body);  // pitches around the axle
+const wheels = [];
+for (const s of [-1, 1]) {
+  const w = new THREE.Group(); w.position.set(s * 0.07, 0, 0); body.add(w); wheels.push(w);
+  cyl(WR, 0.02, mTyre, 0, 0, 0, w, 'x');
+  cyl(0.015, 0.022, mOrange, 0, 0, 0, w, 'x', 6);
+}
+cyl(0.004, 0.13, mGrey, 0, 0, 0, body, 'x', 8);
+box(0.064, 0.045, 0.128, mWhite, 0, 0.012, 0.03, body);                 // Move Hub
+box(0.066, 0.012, 0.13, mGrey, 0, -0.004, 0.03, body);
+cyl(0.007, 0.004, M(0x3ad06a, { emissive: 0x0c4a1e }), 0, 0.036, 0.075, body);
+for (const s of [-1, 1]) box(0.012, 0.012, 0.175, mAzure, s * 0.046, -0.003, 0.055, body);   // arms to the roller
+const roller = new THREE.Group(); roller.position.set(0, ROLL_R - WR, ROLL_Z); body.add(roller);
+cyl(0.004, 0.215, mGrey, 0, 0, 0, roller, 'x', 8);
+const rollCv = document.createElement('canvas'); rollCv.width = 256; rollCv.height = 256;
+const rollTex = new THREE.CanvasTexture(rollCv); rollTex.colorSpace = THREE.SRGBColorSpace;
+function cleanRoller() {
+  const g = rollCv.getContext('2d'); g.fillStyle = '#f6f3e6'; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = 'rgba(120,110,80,.35)'; g.lineWidth = 2;
+  for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(i * 64 - 20, 0); g.lineTo(i * 64 + 40, 256); g.stroke(); }
+  rollTex.needsUpdate = true;
+}
+function hairOnRoller(c) {
+  const g = rollCv.getContext('2d'); g.strokeStyle = '#' + (c === 0xf4f1ea ? 0x8c867d : c).toString(16).padStart(6, '0'); g.lineWidth = 2.2;
+  const x = Math.random() * 256, y = Math.random() * 256;
+  g.beginPath(); g.arc(x, y, 6 + Math.random() * 9, Math.random() * 6.3, Math.random() * 6.3 + 3); g.stroke();
+  rollTex.needsUpdate = true;
+}
+cyl(ROLL_R, ROLL_HALF * 2, M(0xffffff, { map: rollTex, roughness: 0.7 }), 0, 0, 0, roller, 'x', 28);
+// winch: external motor + drum
+box(0.045, 0.034, 0.06, mWhite, 0, 0.052, 0.0, body);
+cyl(0.012, 0.047, mOrange, 0, 0.052, 0.0, body, 'x', 12);
+for (const s of [-1, 1]) { box(0.008, 0.05, 0.012, mAzure, s * 0.026, 0.078, -0.02, body); cyl(0.02, 0.004, mAzure, s * 0.02, 0.085, -0.02, body, 'x'); }
+const drum = cyl(0.011, 0.036, M(0xe8e0c8), 0, 0.085, -0.02, body, 'x', 10);
+const WINCH = new THREE.Vector3(0, 0.097, -0.02);
+// sensor on a boom, looking down just ahead of the roller
+box(0.012, 0.012, 0.1, mAzure, 0, 0.045, 0.125, body);
+box(0.03, 0.022, 0.03, mWhite, 0, 0.04, 0.165, body);
+box(0.022, 0.004, 0.022, M(0x15181b), 0, 0.028, 0.165, body);
+const SENSOR = new THREE.Vector3(0, 0.026, 0.165);
+const beamMat = new THREE.MeshBasicMaterial({ color: 0xff5040, transparent: true, opacity: 0.45, depthWrite: false });
+const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 1, 8), beamMat); scene.add(beam);
+const dot = new THREE.Mesh(new THREE.CircleGeometry(0.008, 16), new THREE.MeshBasicMaterial({ color: 0xff5040 })); dot.rotation.x = -Math.PI / 2; scene.add(dot);
+
+// rope: straight pieces from the anchor, over every nosing already passed, to the winch
+const mRope = M(0xe8e0c8, { roughness: 0.9 });
+const ropeSeg = []; for (let i = 0; i < N + 1; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6), mRope); m.castShadow = true; scene.add(m); ropeSeg.push(m); }
+const UP = new THREE.Vector3(0, 1, 0), vA = new THREE.Vector3(), vB = new THREE.Vector3(), vD = new THREE.Vector3();
+function updateRope() {
+  body.localToWorld(vB.copy(WINCH));
+  const pts = [ANCHOR.clone()];
+  for (let j = 1; j <= N; j++) if (vB.z > EZ(j) && vB.y < Y(j - 1) + 0.02) pts.push(new THREE.Vector3(0, Y(j - 1) + 0.004, EZ(j) + 0.003));
+  pts.push(vB.clone());
+  ropeSeg.forEach((m, i) => {
+    if (i >= pts.length - 1) { m.visible = false; return; }
+    m.visible = true; vD.subVectors(pts[i + 1], pts[i]); const len = vD.length();
+    m.position.copy(pts[i]).addScaledVector(vD, 0.5); m.scale.set(1, len, 1); m.quaternion.setFromUnitVectors(UP, vD.normalize());
+  });
+}
+
+// ---------- labels ----------
+function label(text, color, w) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 112;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(6,17,28,.85)'; g.beginPath(); g.roundRect(4, 4, 504, 104, 22); g.fill();
+  g.strokeStyle = color; g.lineWidth = 5; g.stroke();
+  g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let px = 46; do { g.font = '600 ' + px + 'px system-ui,sans-serif'; px -= 2; } while (g.measureText(text).width > 460 && px > 20);
+  g.fillText(text, 256, 60);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+  s.scale.set(w, w * 112 / 512, 1); s.renderOrder = 10; return s;
+}
+const L = {
+  rij: label('Hub: 2 motoren rijden', '#ff9d3c', 0.17),
+  lier: label('Lier: losse motor', '#3cc8f0', 0.15),
+  sensor: label('Sensor ziet de rand', '#ff6b5e', 0.16),
+  rol: label('Kleefrol', '#4ddc8c', 0.1)
+};
+L.rij.position.set(0, 0.2, 0.0); L.lier.position.set(0, 0.16, -0.04); L.sensor.position.set(0, 0.12, 0.19); L.rol.position.set(0, 0.075, 0.13);
+for (const k in L) body.add(L[k]);
+const anchorLabel = label('Anker: gewicht of leuning', '#ffb39c', 0.3); anchorLabel.position.set(0, H + 0.17, -0.62); scene.add(anchorLabel);
+
+// caption board on the wall (readable in VR)
+const cap = document.createElement('canvas'); cap.width = 1024; cap.height = 300;
+const capTex = new THREE.CanvasTexture(cap);
+const board = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.44), new THREE.MeshBasicMaterial({ map: capTex, transparent: true }));
+board.position.set(-W / 2 + 0.012, 1.72, 0.55); board.rotation.y = Math.PI / 2; board.visible = false; scene.add(board);
+function drawCaption(text) {
+  const g = cap.getContext('2d'); g.clearRect(0, 0, 1024, 300);
+  g.fillStyle = 'rgba(6,17,28,.9)'; g.beginPath(); g.roundRect(6, 6, 1012, 288, 28); g.fill();
+  g.fillStyle = '#e6f4ff'; g.font = '42px system-ui,sans-serif'; g.textBaseline = 'middle';
+  const lines = []; let line = '';
+  for (const w of text.split(' ')) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > 930) { lines.push(line); line = w; } else line = t; }
+  lines.push(line);
+  lines.forEach((l, i) => g.fillText(l, 46, 150 + (i - (lines.length - 1) / 2) * 54));
+  capTex.needsUpdate = true;
+}
+
+// ---------- sequence ----------
+// height the axle reference needs above a tread so the roller just touches it at a given pitch
+const yFor = p => Math.max(0, ROLL_R + (WR - ROLL_R) * Math.cos(p) + ROLL_Z * Math.sin(p) - WR);
+const START = { x: 0, y: H, z: -0.3, yaw: 0, pitch: 0 };
+const S = { ...START };
+const XL = -W / 2 + 0.145, XR = W / 2 - 0.16, Q = Math.PI / 2;
+const steps = [];
+const add = (d, t, fn, to, o = {}) => steps.push({ d, t, fn, to, ...o });
+const pct = () => Math.round(100 * picked / hairs.length);
+add(2.6, 'Start bovenaan. Het touw zit vast aan een anker en de lier houdt het strak.', ['lier']);
+add(1.6, 'Vooruit, tot de sensor geen vloer meer onder zich ziet: daar is de rand.', ['rij', 'sensor'], { z: EZ(1) - 0.15 });
+for (let k = 1; k <= N; k++) {
+  const e = EZ(k), yB = Y(k), last = k === N, f = k === 1, naar = last ? 'de vloer' : 'trede ' + k;
+  add(1.1, f ? 'De wielen duwen de neus over de rand, het touw vangt het gewicht op.' : 'Over de rand naar ' + naar + '.', ['rij', 'lier'], { z: e, pitch: 0.75 });
+  add(1.5, f ? 'De lier viert het touw: de robot zakt rustig tot de kleefrol de volgende trede raakt.' : 'De lier laat hem zakken naar ' + naar + '.', ['lier'], { z: e + 0.035, pitch: 1.0, y: yB + yFor(1.0) });
+  add(1.0, f ? 'De wielen landen en de robot staat weer recht.' : 'Landen op ' + naar + '.', ['lier', 'rij'], { z: e + 0.105, pitch: 0 }, { land: yB });
+  if (last) break;
+  const p = 'Trede ' + k + ' van ' + (N - 1) + ': ';
+  add(0.9, f ? 'Kwartslag draaien. De kleefrol staat nu dwars over bijna de hele trede.' : p + 'kwartslag draaien.', ['rij'], { yaw: -Q });
+  add(1.5, f ? 'Vegen tot tegen de muur. De kleefrol rolt mee en pakt het kattenhaar op.' : p + 'vegen tot tegen de muur.', ['rij', 'rol'], { x: XL });
+  add(0.9, f ? 'Een stukje achteruit, weg van de muur.' : p + 'achteruit.', ['rij'], { x: -0.12 });
+  add(1.4, f ? 'Halve draai, met de neus even boven de trederand.' : p + 'halve draai.', ['rij'], { yaw: Q });
+  add(1.9, f ? 'Vegen naar de open kant. Daar ziet de sensor de zijrand en stopt de robot.' : p + 'vegen naar de open kant.', ['rij', 'rol', 'sensor'], { x: XR });
+  add(1.2, f ? 'Achteruit naar het midden, waar het touw hangt.' : p + 'terug naar het midden.', ['rij'], { x: 0 });
+  add(0.9, f ? 'Kwartslag terug: de neus wijst weer naar beneden.' : p + 'neus naar beneden.', ['rij'], { yaw: 0 });
+}
+add(3.6, () => 'Beneden. ' + pct() + '% van het haar zit op de kleefrol: vel eraf trekken en de robot terug naar boven dragen.', ['rol']);
+add(4.2, 'Wat blijft liggen: het randje tegen het stootbord, tegen de muur en helemaal vooraan op de trede. Daar komt de rol niet.', []);
+
+let si = -1, st = 0, from = {}, target = {}, paused = false, speed = 1;
+const $ = id => document.getElementById(id);
+function enter(i) {
+  if (i === 0) { Object.assign(S, START); seedHair(); cleanRoller(); }
+  si = i; st = 0;
+  const s = steps[si];
+  target = s.to || {};
+  from = {}; for (const k in target) from[k] = S[k];
+  const txt = typeof s.t === 'function' ? s.t() : s.t;
+  $('now').textContent = txt; drawCaption(txt);
+  for (const k in L) {
+    const on = s.fn.includes(k);
+    $('fn-' + k).classList.toggle('on', on); L[k].visible = on;
+  }
+}
+const ease = k => k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+const prev = { x: 0, z: 0, yaw: 0 }, vS = new THREE.Vector3();
+let shownPicked = -1;
+function tick(dt, time) {
+  if (!paused) {
+    st += dt * speed;
+    const s = steps[si], k = ease(Math.min(1, st / s.d));
+    for (const key in target) S[key] = from[key] + (target[key] - from[key]) * k;
+    if (s.land !== undefined) S.y = s.land + yFor(S.pitch);
+    if (st >= s.d) enter((si + 1) % steps.length);
+  }
+  bot.position.set(S.x, S.y, S.z); bot.rotation.y = S.yaw; body.rotation.x = S.pitch;
+  // wheels and roller turn with the distance driven
+  const sn = Math.sin(S.yaw), cs = Math.cos(S.yaw);
+  const ds = (S.x - prev.x) * sn + (S.z - prev.z) * cs, dyaw = S.yaw - prev.yaw;
+  if (Math.abs(ds) < 0.2) {
+    roller.rotation.x += ds / ROLL_R;
+    wheels[0].rotation.x += (ds - dyaw * 0.07) / WR; wheels[1].rotation.x += (ds + dyaw * 0.07) / WR;
+    drum.rotation.x -= (S.y - prev.y || 0) * 40;
+  }
+  prev.x = S.x; prev.z = S.z; prev.yaw = S.yaw; prev.y = S.y;
+  // hair pickup under the roller
+  if (Math.abs(S.pitch) < 0.15) {
+    const rx = S.x + ROLL_Z * sn, rz = S.z + ROLL_Z * cs;
+    let changed = false;
+    hairs.forEach((h, i) => {
+      if (!h.on || Math.abs(h.y - S.y) > 0.03) return;
+      const dx = h.x - rx, dz = h.z - rz;
+      if (Math.abs(dx * cs - dz * sn) < ROLL_HALF && Math.abs(dx * sn + dz * cs) < 0.028) {
+        h.on = false; picked++; changed = true;
+        dummy.position.set(0, -1, 0); dummy.scale.setScalar(0); dummy.updateMatrix(); hairMesh.setMatrixAt(i, dummy.matrix);
+        if (picked % 2 === 0) hairOnRoller(h.c);
+      }
+    });
+    if (changed) hairMesh.instanceMatrix.needsUpdate = true;
+  }
+  if (picked !== shownPicked) { shownPicked = picked; $('count').innerHTML = 'Haar opgepakt: <b>' + picked + ' / ' + hairs.length + '</b>'; }
+  // sensor beam
+  bot.updateMatrixWorld(true);
+  body.localToWorld(vS.copy(SENSOR));
+  const flat = Math.abs(S.pitch) < 0.25, gy = surfaceY(vS.x, vS.z), len = Math.max(0.005, vS.y - gy);
+  beam.visible = dot.visible = flat;
+  const edge = len > 0.1;
+  beamMat.color.setHex(edge ? 0xffd23c : 0xff5040); dot.material.color.setHex(edge ? 0xffd23c : 0xff5040);
+  beam.position.set(vS.x, vS.y - len / 2, vS.z); beam.scale.set(1, len, 1);
+  dot.position.set(vS.x, gy + 0.002, vS.z);
+  updateRope();
+  // the cat keeps an eye on it
+  const a = Math.atan2(S.x - cat.position.x, S.z - cat.position.z) - cat.rotation.y;
+  catHead.rotation.y = THREE.MathUtils.clamp(a, -1.1, 1.1);
+  catHead.rotation.x = THREE.MathUtils.clamp((H + 0.27 - S.y) * 0.5, 0, 0.5);
+  catTail.rotation.y = 0.12 * Math.sin(time * 1.7);
+}
+
+// ---------- camera, controls ----------
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.55; controls.minDistance = 0.2; controls.maxDistance = 9;
+const VIEWS = [
+  { n: 'volg de robot', follow: true, off: [0.62, 0.42, 0.5] },
+  { n: 'overzicht', p: [2.3, 1.55, 2.0], t: [0, 0.55, 0.5] },
+  { n: 'van onderaan', p: [0.3, 0.6, 2.7], t: [0, 0.6, 0.5] },
+  { n: 'bovenaanzicht', p: [0.5, 3.2, 1.0], t: [0, 0.5, 0.55] }
+];
+let vi = 0;
+const botCentre = () => new THREE.Vector3(S.x, S.y + 0.05, S.z);
+function setView(i) {
+  vi = i; const v = VIEWS[vi];
+  if (v.follow) { controls.target.copy(botCentre()); camera.position.copy(controls.target).add(new THREE.Vector3(...v.off)); }
+  else { camera.position.set(...v.p); controls.target.set(...v.t); }
+  controls.update(); $('bview').textContent = 'Camera: ' + v.n;
+}
+$('bview').onclick = () => setView((vi + 1) % VIEWS.length);
+const togglePause = () => { paused = !paused; $('bpause').textContent = paused ? 'Verder' : 'Pauze'; };
+$('bpause').onclick = togglePause;
+const SPEEDS = [1, 2, 4];
+$('bspeed').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; $('bspeed').textContent = 'Snelheid ' + speed + '×'; };
+
+for (let i = 0; i < 2; i++) { const c = renderer.xr.getController(i); c.addEventListener('select', togglePause); rig.add(c); }
+renderer.xr.addEventListener('sessionstart', () => {
+  camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
+  rig.position.set(1.2, 0, 0.55); rig.rotation.y = Math.PI / 2; controls.enabled = false; board.visible = true;
+});
+renderer.xr.addEventListener('sessionend', () => { rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); controls.enabled = true; board.visible = false; setView(vi); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+enter(0);
+setView(0);
+let last = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+  tick(dt, now / 1000);
+  if (!renderer.xr.isPresenting) {
+    if (VIEWS[vi].follow) { const d = botCentre().sub(controls.target); camera.position.add(d); controls.target.add(d); }
+    controls.update();
+  }
+  renderer.render(scene, camera);
+}
+window.__tv = { enter, tick, S, steps, setView, frame, renderer, hairs, get picked() { return picked; } };
+if (!new URLSearchParams(location.search).has('still')) renderer.setAnimationLoop(frame);
+</script>
+</body>
+</html>
