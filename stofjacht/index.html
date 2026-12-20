@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STOFJACHT</title>
+<style>
+html,body{margin:0;height:100%;background:#06111c;color:#e6f4ff;font:18px/1.5 system-ui,sans-serif;overflow:hidden}
+canvas{display:block}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:#06111c;overflow:auto}
+#start h1{letter-spacing:.2em;font-size:34px;margin:0 0 4px}
+#start p{color:#8fb0c8;max-width:640px;margin:6px 0;text-align:center}
+#start ol{color:#c9dfee;max-width:600px;margin:14px 0;padding-left:22px;font-size:16px}
+#start li{margin:4px 0}
+button{font:inherit;font-size:20px;padding:14px 26px;margin:8px;border-radius:12px;border:1px solid #3fe0ff;background:#0d2233;color:#e6f4ff;cursor:pointer}
+button:disabled{opacity:.4;border-color:#2c6a88;cursor:default}
+#warn{color:#ffb86b;font-size:15px}
+#simhelp{position:fixed;left:12px;bottom:10px;color:#8fb0c8;font-size:14px;display:none}
+a{color:#3fe0ff}
+</style></head><body>
+<div id="start">
+  <h1>STOFJACHT</h1>
+  <p>Stofzuigen als spel. Je ziet je echte kamer, met een laag gloeiend stof op de vloer die je wegzuigt.</p>
+  <ol>
+    <li>Maak één controller stevig vast op de <b>buis</b> van de steelstofzuiger, met de ring naar boven. Hou de andere in je vrije hand: die dient als afstandsbediening.</li>
+    <li>Kies wie er speelt. Elk spaart voor iets anders.</li>
+    <li>Kalibreer één keer: zuigmond op de grond, trigger inhouden en de steel 3 seconden kantelen.</li>
+    <li>Zet de zuigmond in elke hoek van de kamer en druk op de trigger. Voor de trap tik je elke trede links en rechts aan.</li>
+  </ol>
+  <div><button id="bar" disabled>Start in headset</button><button id="bsim">Probeer op desktop</button></div>
+  <p id="note">Headset zoeken…</p>
+  <p id="warn">Let op snoeren, huisdieren en de trap: het passthrough-beeld is korrelig. Zet de bril af bij twijfel.</p>
+  <p><a href="../">← VR Playground</a></p>
+</div>
+<div id="simhelp">Desktop-test: muis = zuigmond · spatie = trigger · G = grip · A / B = knoppen · ← → = kiezen · muiswiel = hoogte (trap)</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const $ = id => document.getElementById(id);
+
+/* ---------- instellingen: pas hier de beloningen aan ---------- */
+const PLAYERS = [
+  { id: 'willem',   name: 'Willem',   goal: 'Panigale V2-fonds', unit: '€', perM2: 0.05, perToken: 0.02, perBug: 0.10, target: 17000, color: '#ff3b30', token: 'gear' },
+  { id: 'laurens',  name: 'Laurens',  goal: 'Zakgeld',           unit: '€', perM2: 0.05, perToken: 0.02, perBug: 0.10, target: 0,     color: '#ffc940', token: 'coin' },
+  { id: 'severine', name: 'Severine', goal: 'Liefde',            unit: '♥', perM2: 1,    perToken: 1,    perBug: 3,    target: 0,     color: '#ff5fa2', token: 'heart' },
+];
+const CFG = {
+  cell: 0.07,        // grootte van één stofvakje (m)
+  reach: 0.13,       // straal rond het scharnier van de zuigmond die proper wordt (m)
+  joint: 0.04,       // hoogte van dat scharnier boven de vloer (m)
+  yTol: 0.07,        // hoe ver de zuigmond boven of onder het vlak mag zitten
+  treadDepth: 0.24,  // diepte van een trede (m)
+  tokensPerM2: 2.5, bugsPerM2: 0.25,
+};
+
+/* ---------- opslag ---------- */
+const KEY = 'stofjacht-v1';
+let save = {};
+try { save = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
+save.players = save.players || {};
+const stat = id => save.players[id] || (save.players[id] = { m2: 0, earned: 0, runs: 0 });
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
+const fmt = (p, v) => p.unit === '€' ? '€ ' + v.toFixed(2).replace('.', ',') : '♥ ' + Math.round(v);
+const nl = (v, d = 1) => v.toFixed(d).replace('.', ',');
+
+/* ---------- scène ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x000000, 0);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 50);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(1, 3, 2); scene.add(sun);
+addEventListener('resize', () => { if (renderer.xr.isPresenting) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+let SIM = false;
+const camPos = new THREE.Vector3(), camDir = new THREE.Vector3();
+
+/* ---------- geluid ---------- */
+let AC = null;
+function tone(f, d = 0.12, type = 'sine', vol = 0.15, when = 0, slide = 0) {
+  if (!AC) return;
+  const t = AC.currentTime + when, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, t + d);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + d + 0.02);
+}
+const sfx = {
+  click: () => tone(660, 0.07, 'triangle'),
+  bad: () => tone(160, 0.25, 'sawtooth', 0.1),
+  token: () => { tone(988, 0.08, 'sine', 0.14); tone(1319, 0.16, 'sine', 0.14, 0.07); },
+  bug: () => tone(420, 0.22, 'square', 0.1, 0, 0.3),
+  ok: () => [523, 659, 784].forEach((f, i) => tone(f, 0.16, 'triangle', 0.14, i * 0.1)),
+  fanfare: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.2, 'triangle', 0.16, i * 0.13)),
+};
+
+/* ---------- panelen ---------- */
+function makePanel(w, h, pw, ph) {
+  const cv = document.createElement('canvas'); cv.width = pw; cv.height = ph;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false }));
+  mesh.renderOrder = 20; mesh.visible = false; scene.add(mesh);
+  return { cv, ctx: cv.getContext('2d'), tex, mesh, key: '' };
+}
+function drawPanel(P, lines) {
+  const key = JSON.stringify(lines); if (key === P.key) return; P.key = key;
+  const c = P.ctx, W = P.cv.width, H = P.cv.height;
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = 'rgba(6,17,28,.9)'; c.strokeStyle = '#3fe0ff'; c.lineWidth = 4;
+  c.beginPath(); c.roundRect(4, 4, W - 8, H - 8, 28); c.fill(); c.stroke();
+  let total = 0; for (const l of lines) total += (l.s || 40) * 1.35;
+  let y = (H - total) / 2;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const l of lines) {
+    const s = l.s || 40; y += s * 0.675;
+    c.font = (l.b ? '700 ' : '') + s + 'px system-ui,sans-serif'; c.fillStyle = l.c || '#e6f4ff';
+    c.fillText(l.t, W / 2, y, W - 60); y += s * 0.675;
+  }
+  P.tex.needsUpdate = true;
+}
+const menu = makePanel(0.9, 0.5625, 1024, 640);
+const hud = makePanel(0.24, 0.12, 512, 256);
+function placeMenu() {
+  if (SIM) { menu.mesh.position.set(0, 1.0, -0.9); menu.mesh.scale.setScalar(2); menu.mesh.lookAt(camPos); return; }
+  menu.mesh.scale.setScalar(1);
+  const d = camDir.clone(); d.y = 0; if (d.lengthSq() < 1e-4) d.set(0, 0, -1); d.normalize();
+  menu.mesh.position.copy(camPos).addScaledVector(d, 1.1); menu.mesh.position.y = Math.max(0.9, camPos.y - 0.12);
+  menu.mesh.lookAt(camPos.x, menu.mesh.position.y, camPos.z);
+}
+
+/* ---------- invoer ---------- */
+const pressed = new Set(); let triggerDown = false;
+const hit = k => pressed.has(k);
+const grips = [0, 1].map(i => {
+  const g = renderer.xr.getControllerGrip(i); scene.add(g);
+  g.addEventListener('connected', e => { g.userData.src = e.data; g.userData.prev = {}; });
+  g.addEventListener('disconnected', () => { g.userData.src = null; });
+  return g;
+});
+function readXRInput() {
+  triggerDown = false;
+  for (const g of grips) {
+    const gp = g.userData.src && g.userData.src.gamepad; if (!gp) continue;
+    const pv = g.userData.prev, b = i => !!(gp.buttons[i] && gp.buttons[i].pressed), ax = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
+    const now = { trigger: b(0), grip: b(1), a: b(4), b: b(5), left: ax < -0.6, right: ax > 0.6 };
+    for (const k in now) { if (now[k] && !pv[k]) pressed.add(k); pv[k] = now[k]; }
+    if (now.trigger) triggerDown = true;
+  }
+}
+// desktop-test
+const simN = new THREE.Vector3(0, CFG.joint, 0); let simH = 0, simMouse = new THREE.Vector2(), simHas = false;
+const KEYS = { ' ': 'trigger', g: 'grip', a: 'a', b: 'b', ArrowLeft: 'left', ArrowRight: 'right' };
+addEventListener('keydown', e => { const k = KEYS[e.key]; if (!SIM || !k) return; e.preventDefault(); if (!e.repeat) pressed.add(k); if (k === 'trigger') triggerDown = true; });
+addEventListener('keyup', e => { if (KEYS[e.key] === 'trigger') triggerDown = false; });
+addEventListener('pointermove', e => { simMouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); simHas = true; });
+addEventListener('wheel', e => { if (SIM) simH = Math.max(0, simH + (e.deltaY < 0 ? 0.18 : -0.18)); });
+const ray = new THREE.Raycaster();
+
+/* ---------- kalibratie: het scharnier van de zuigmond vinden ---------- */
+// Terwijl de zuigmond blijft staan en de steel kantelt, is er precies één punt dat vast zit aan de
+// controller en toch niet beweegt. Kleinste kwadraten over  R·p + t = c  geeft p (lokaal) en c (wereld).
+function solvePivot(S) {
+  if (S.length < 30) return null;
+  const A = Array.from({ length: 6 }, () => new Float64Array(7)), m = new THREE.Matrix4();
+  for (const s of S) {
+    const e = m.makeRotationFromQuaternion(s.q).elements, t = [s.t.x, s.t.y, s.t.z];
+    for (let k = 0; k < 3; k++) {
+      const row = [e[k], e[4 + k], e[8 + k], 0, 0, 0]; row[3 + k] = -1;
+      for (let i = 0; i < 6; i++) { for (let j = 0; j < 6; j++) A[i][j] += row[i] * row[j]; A[i][6] += row[i] * -t[k]; }
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    let piv = i; for (let r = i + 1; r < 6; r++) if (Math.abs(A[r][i]) > Math.abs(A[piv][i])) piv = r;
+    if (Math.abs(A[piv][i]) < 1e-6) return null;
+    [A[i], A[piv]] = [A[piv], A[i]];
+    for (let r = 0; r < 6; r++) if (r !== i) { const f = A[r][i] / A[i][i]; for (let j = i; j < 7; j++) A[r][j] -= f * A[i][j]; }
+  }
+  const x = A.map((r, i) => r[6] / r[i]);
+  const p = new THREE.Vector3(x[0], x[1], x[2]), c = new THREE.Vector3(x[3], x[4], x[5]);
+  let ss = 0, spread = 0; const v = new THREE.Vector3();
+  for (const s of S) { ss += v.copy(p).applyQuaternion(s.q).add(s.t).distanceToSquared(c); spread = Math.max(spread, S[0].q.angleTo(s.q)); }
+  return { p, c, rms: Math.sqrt(ss / S.length), spread };
+}
+window.__solvePivot = solvePivot;
+
+let calibP = save.calib ? new THREE.Vector3().fromArray(save.calib.p) : null;
+const vacGrip = () => grips.find(g => g.userData.src && save.calib && g.userData.src.handedness === save.calib.hand && g.visible) || null;
+const _n = new THREE.Vector3();
+function getNozzle() {            // wereldpositie van het scharnier van de zuigmond, of null
+  if (SIM) {
+    if (!simHas) return null;
+    ray.setFromCamera(simMouse, camera);
+    const t = (simH + CFG.joint - ray.ray.origin.y) / ray.ray.direction.y; if (!(t > 0)) return null;
+    return _n.copy(ray.ray.origin).addScaledVector(ray.ray.direction, t);
+  }
+  const g = vacGrip(); if (!g || !calibP) return null;
+  return _n.copy(calibP).applyQuaternion(g.quaternion).add(g.position);
+}
+const ringMesh = new THREE.Mesh(new THREE.RingGeometry(CFG.reach - 0.012, CFG.reach, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3fe0ff, transparent: true, opacity: 0.9, depthTest: false }));
+ringMesh.renderOrder = 15; ringMesh.visible = false; scene.add(ringMesh);
+
+/* ---------- zones: vloer (veelhoek) en treden ---------- */
+let corners = [], treads = [], pendA = null, zoneMode = 'floor';
+const preview = new THREE.Group(); scene.add(preview);
+const lineMat = new THREE.LineBasicMaterial({ color: 0x3fe0ff, depthTest: false }), dotGeo = new THREE.SphereGeometry(0.025, 10, 8), dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false });
+function treadFrame(t) {
+  const u = new THREE.Vector3(t.b.x - t.a.x, 0, t.b.z - t.a.z), w = u.length(); u.divideScalar(w || 1);
+  return { u, v: new THREE.Vector3(-u.z, 0, u.x), w, y: (t.a.y + t.b.y) / 2 };
+}
+function rebuildPreview() {
+  for (const o of [...preview.children]) { preview.remove(o); if (o.isLine) o.geometry.dispose(); }
+  const dy = -CFG.joint + 0.01, pts = [], dot = p => { const m = new THREE.Mesh(dotGeo, dotMat); m.position.set(p.x, p.y + dy, p.z); m.renderOrder = 14; preview.add(m); };
+  corners.forEach((c, i) => { dot(c); const n = corners[(i + 1) % corners.length]; if (corners.length > 1 && (i < corners.length - 1 || corners.length > 2)) pts.push(c.x, c.y + dy, c.z, n.x, n.y + dy, n.z); });
+  for (const t of treads) {
+    const f = treadFrame(t), h = CFG.treadDepth / 2, y = f.y + dy;
+    const q = [[0, -h], [f.w, -h], [f.w, h], [0, h]].map(([i, j]) => [t.a.x + f.u.x * i + f.v.x * j, y, t.a.z + f.u.z * i + f.v.z * j]);
+    for (let i = 0; i < 4; i++) pts.push(...q[i], ...q[(i + 1) % 4]);
+  }
+  if (pendA) dot(pendA);
+  if (pts.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); const l = new THREE.LineSegments(g, lineMat); l.renderOrder = 13; l.frustumCulled = false; preview.add(l); }
+}
+function inPoly(x, z, P) {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > z) !== (P[j][1] > z) && x < (P[j][0] - P[i][0]) * (z - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+  return c;
+}
+
+/* ---------- stof ---------- */
+const dotTex = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d');
+  const g = c.createRadialGradient(32, 32, 2, 32, 32, 30); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(160,240,255,.75)'); g.addColorStop(1, 'rgba(60,200,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv);
+})();
+let D = null;       // de lopende beurt
+const _m = new THREE.Matrix4(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+function buildCells() {
+  let cs = CFG.cell; const pos = [];
+  let poly = null, fy = CFG.joint;
+  if (corners.length >= 3) { poly = corners.map(c => [c.x, c.z]); fy = corners.reduce((s, c) => s + c.y, 0) / corners.length; }
+  else if (!treads.length) {      // geen hoeken gezet: een vierkant van 3 × 3 m rond de speler
+    const n = getNozzle(); fy = n ? n.y : CFG.joint; const x = SIM ? 0 : camPos.x, z = SIM ? 0 : camPos.z;
+    poly = [[x - 1.5, z - 1.5], [x + 1.5, z - 1.5], [x + 1.5, z + 1.5], [x - 1.5, z + 1.5]];
+  }
+  if (poly) {
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    while ((x1 - x0) * (z1 - z0) / (cs * cs) > 9000) cs *= 1.2;
+    for (let x = x0 + cs / 2; x < x1; x += cs) for (let z = z0 + cs / 2; z < z1; z += cs) if (inPoly(x, z, poly)) pos.push(x, fy, z);
+  }
+  for (const t of treads) {
+    const f = treadFrame(t), h = CFG.treadDepth / 2;
+    for (let i = cs / 2; i < f.w; i += cs) for (let j = -h + cs / 2; j < h; j += cs) pos.push(t.a.x + f.u.x * i + f.v.x * j, f.y, t.a.z + f.u.z * i + f.v.z * j);
+  }
+  const n = pos.length / 3; if (!n) return false;
+  disposeRun();
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(cs * 1.7, cs * 1.7).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: dotTex, transparent: true, depthWrite: false, color: 0x9ff3ff }), n);
+  mesh.frustumCulled = false; mesh.renderOrder = 5; scene.add(mesh);
+  const hash = new Map(), hk = (ix, iz) => (ix + 5000) * 10000 + (iz + 5000), scale = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    scale[i] = 0.75 + Math.random() * 0.4;
+    const k = hk(Math.floor(pos[i * 3] / cs), Math.floor(pos[i * 3 + 2] / cs)); let a = hash.get(k); if (!a) hash.set(k, a = []); a.push(i);
+  }
+  D = { cs, pos, n, mesh, hash, hk, scale, clean: new Uint8Array(n), cleaned: 0, tokenAt: new Map(), tokens: [], gotTokens: 0, bugs: [], gotBugs: 0, poly, fy, t: 0, prev: null, fly: [] };
+  resetRun();
+  return true;
+}
+function resetRun() {
+  const d = D; d.clean.fill(0); d.cleaned = 0; d.gotTokens = 0; d.gotBugs = 0; d.t = 0; d.prev = null;
+  for (let i = 0; i < d.n; i++) { _m.makeScale(d.scale[i], 1, d.scale[i]).setPosition(d.pos[i * 3], d.pos[i * 3 + 1] - CFG.joint + 0.006, d.pos[i * 3 + 2]); d.mesh.setMatrixAt(i, _m); }
+  d.mesh.instanceMatrix.needsUpdate = true;
+  for (const o of [...d.tokens, ...d.bugs.map(b => b.mesh), ...d.fly.map(f => f.mesh)]) scene.remove(o);
+  d.tokens = []; d.tokenAt.clear(); d.bugs = []; d.fly = [];
+  const area = d.n * d.cs * d.cs, nt = Math.min(150, Math.max(3, Math.round(area * CFG.tokensPerM2)), d.n);
+  while (d.tokens.length < nt) {
+    const i = Math.floor(Math.random() * d.n); if (d.tokenAt.has(i)) continue;
+    const m = new THREE.Mesh(tokenGeo[player.token], tokenMat[player.token]); m.position.set(d.pos[i * 3], d.pos[i * 3 + 1] - CFG.joint + 0.07, d.pos[i * 3 + 2]); m.rotation.y = Math.random() * 6;
+    scene.add(m); d.tokens.push(m); d.tokenAt.set(i, m);
+  }
+  if (d.poly) {
+    const nb = Math.min(12, Math.max(2, Math.round(area * CFG.bugsPerM2)));
+    for (let k = 0, tries = 0; k < nb && tries < 400; tries++) {
+      const i = Math.floor(Math.random() * d.n); if (Math.abs(d.pos[i * 3 + 1] - d.fy) > 0.001) continue;
+      const mesh = makeBug(); scene.add(mesh); d.bugs.push({ mesh, x: d.pos[i * 3], z: d.pos[i * 3 + 2], h: Math.random() * 6.28, turn: 0 }); k++;
+    }
+  }
+}
+function disposeRun() {
+  if (!D) return;
+  for (const o of [...D.tokens, ...D.bugs.map(b => b.mesh), ...D.fly.map(f => f.mesh)]) scene.remove(o);
+  scene.remove(D.mesh); D.mesh.geometry.dispose(); D.mesh.material.dispose(); D.mesh.dispose(); D = null;
+}
+function cleanAt(x, y, z) {
+  const d = D, r = Math.ceil(CFG.reach / d.cs), ix = Math.floor(x / d.cs), iz = Math.floor(z / d.cs), R2 = CFG.reach * CFG.reach; let any = false;
+  for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+    const list = d.hash.get(d.hk(ix + a, iz + b)); if (!list) continue;
+    for (const i of list) {
+      if (d.clean[i]) continue;
+      const dx = d.pos[i * 3] - x, dz = d.pos[i * 3 + 2] - z;
+      if (dx * dx + dz * dz > R2 || Math.abs(d.pos[i * 3 + 1] - y) > CFG.yTol) continue;
+      d.clean[i] = 1; d.cleaned++; d.mesh.setMatrixAt(i, ZERO); any = true;
+      const tk = d.tokenAt.get(i); if (tk) { d.tokenAt.delete(i); d.gotTokens++; d.fly.push({ mesh: tk, t: 0 }); sfx.token(); }
+    }
+  }
+  if (any) d.mesh.instanceMatrix.needsUpdate = true;
+}
+const earned = () => D.cleaned * D.cs * D.cs * player.perM2 + D.gotTokens * player.perToken + D.gotBugs * player.perBug;
+
+/* ---------- munten, tandwielen, hartjes en stofmijten ---------- */
+const heartShape = (() => { const s = new THREE.Shape(); s.moveTo(0, -0.9); s.bezierCurveTo(-1.6, 0.1, -1, 1.2, 0, 0.45); s.bezierCurveTo(1, 1.2, 1.6, 0.1, 0, -0.9); return s; })();
+const tokenGeo = {
+  coin: new THREE.CylinderGeometry(0.038, 0.038, 0.008, 20).rotateX(Math.PI / 2),
+  gear: new THREE.TorusGeometry(0.03, 0.012, 6, 8),
+  heart: new THREE.ExtrudeGeometry(heartShape, { depth: 0.4, bevelEnabled: false }).translate(0, 0, -0.2).scale(0.04, 0.04, 0.04),
+};
+const tokenMat = {
+  coin: new THREE.MeshLambertMaterial({ color: 0xffc940, emissive: 0x805a00 }),
+  gear: new THREE.MeshLambertMaterial({ color: 0xff3b30, emissive: 0x7a0c06 }),
+  heart: new THREE.MeshLambertMaterial({ color: 0xff5fa2, emissive: 0x7a1440 }),
+};
+const bugBody = new THREE.SphereGeometry(0.035, 12, 8).scale(1, 0.55, 1.5), bugMat = new THREE.MeshLambertMaterial({ color: 0x7a3cff, emissive: 0x2a0f66 }), eyeGeo = new THREE.SphereGeometry(0.008, 6, 6), eyeMat = new THREE.MeshBasicMaterial({ color: 0xbaff3a });
+function makeBug() {
+  const g = new THREE.Group(); g.add(new THREE.Mesh(bugBody, bugMat));
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(eyeGeo, eyeMat); e.position.set(0.014 * s, 0.012, 0.045); g.add(e); }
+  return g;
+}
+function stepBugs(dt, N) {
+  const d = D;
+  for (let k = d.bugs.length - 1; k >= 0; k--) {
+    const b = d.bugs[k]; let sp = 0.1;
+    if (N && Math.abs(N.y - d.fy) < CFG.yTol) {
+      const dx = b.x - N.x, dz = b.z - N.z, dist = Math.hypot(dx, dz);
+      if (dist < CFG.reach) { scene.remove(b.mesh); d.bugs.splice(k, 1); d.gotBugs++; sfx.bug(); continue; }
+      if (dist < 0.7) { b.h = Math.atan2(dx, dz) + Math.sin(d.t * 5 + k) * 0.5; sp = 0.42; }
+    }
+    b.turn -= dt; if (b.turn < 0) { b.turn = 0.6 + Math.random() * 1.6; if (sp < 0.2) b.h += (Math.random() - 0.5) * 2.4; }
+    const nx = b.x + Math.sin(b.h) * sp * dt, nz = b.z + Math.cos(b.h) * sp * dt;
+    if (inPoly(nx, nz, d.poly)) { b.x = nx; b.z = nz; } else b.h += 1.6 + Math.random() * 2;
+    b.mesh.position.set(b.x, d.fy - CFG.joint + 0.022, b.z); b.mesh.rotation.y = b.h;
+  }
+}
+
+/* ---------- spelverloop ---------- */
+let state = 'player', sel = 0, player = PLAYERS[0], armed = false, holdT = 0, samples = [[], []], msg = '', msgT = 0, lastRun = null, hudT = 0;
+function go(s) { state = s; armed = false; holdT = 0; samples = [[], []]; menu.key = ''; hud.key = ''; if (s !== 'play') placeMenu(); if (s !== 'calib') { msg = ''; } }
+function say(t, bad) { msg = t; msgT = 4; (bad ? sfx.bad : sfx.ok)(); }
+const BTN = () => SIM ? ['spatie', 'G', 'A', 'B'] : ['trigger', 'grip', 'A/X', 'B/Y'];
+
+function step(dt) {
+  if (!triggerDown) armed = true;
+  if (msgT > 0) { msgT -= dt; if (msgT <= 0) msg = ''; }
+  const N = getNozzle(), [bT, bG, bA, bB] = BTN();
+  ringMesh.visible = !!N && (state === 'zone' || state === 'play');
+  if (N) ringMesh.position.set(N.x, N.y - CFG.joint + 0.012, N.z);
+  menu.mesh.visible = state !== 'play'; preview.visible = state === 'zone';
+  if (D) D.mesh.visible = state === 'play' || state === 'result';
+
+  if (state === 'player') {
+    if (hit('right') || hit('a')) { sel = (sel + 1) % PLAYERS.length; sfx.click(); }
+    if (hit('left')) { sel = (sel + PLAYERS.length - 1) % PLAYERS.length; sfx.click(); }
+    const L = [{ t: 'STOFJACHT', s: 64, b: 1 }, { t: 'Wie stofzuigt er?', s: 36, c: '#8fb0c8' }];
+    PLAYERS.forEach((p, i) => { const st = stat(p.id); L.push({ t: (i === sel ? '▶  ' : '') + p.name + '  ·  ' + p.goal + '  ' + fmt(p, st.earned), s: i === sel ? 46 : 36, b: i === sel, c: i === sel ? p.color : '#9db6c8' }); });
+    L.push({ t: (SIM ? '← →' : 'stick of ' + bA) + ' = kiezen   ·   ' + bT + ' = start', s: 30, c: '#8fb0c8' });
+    drawPanel(menu, L);
+    if (hit('trigger')) { player = PLAYERS[sel]; sfx.click(); go(SIM ? 'zone' : (save.calib ? 'calibAsk' : 'calib')); }
+  }
+  else if (state === 'calibAsk') {
+    drawPanel(menu, [{ t: 'Kalibratie', s: 56, b: 1 }, { t: 'Zit de controller nog op dezelfde plek op de buis?', s: 34 }, { t: bT + ' = ja, verder', s: 40, c: '#7dffb0' }, { t: bA + ' = opnieuw kalibreren', s: 40, c: '#ffc940' }]);
+    if (hit('a')) go('calib');
+    else if (hit('trigger')) { if (vacGrip()) go('zone'); else say('Ik zie de controller op de stofzuiger niet. Kalibreer opnieuw.', 1), go('calib'); }
+  }
+  else if (state === 'calib') {
+    if (armed && triggerDown) {
+      holdT += dt;
+      grips.forEach((g, i) => { if (g.userData.src && g.visible) samples[i].push({ q: g.quaternion.clone(), t: g.position.clone() }); });
+      if (holdT >= 3.2) finishCalib();
+    } else if (holdT > 0) { holdT = 0; samples = [[], []]; say('Hou de trigger 3 seconden vast.', 1); }
+    drawPanel(menu, [{ t: 'Kalibratie', s: 56, b: 1 }, { t: '1. Zet de zuigmond plat op de grond en laat hem staan.', s: 32 }, { t: '2. Hou een trigger in en kantel de steel 3 seconden:', s: 32 }, { t: 'voor en achter, én links en rechts.', s: 32 },
+      holdT > 0 ? { t: 'Blijf kantelen… ' + nl(Math.max(0, 3.2 - holdT)) + ' s', s: 44, b: 1, c: '#7dffb0' } : { t: msg || 'Klaar wanneer jij het bent.', s: 34, c: msg ? '#ffb86b' : '#8fb0c8' }]);
+  }
+  else if (state === 'zone') {
+    if (hit('b')) { zoneMode = zoneMode === 'floor' ? 'stairs' : 'floor'; pendA = null; rebuildPreview(); sfx.click(); }
+    if (hit('trigger') && armed) {
+      if (!N) say('Ik zie de stofzuiger niet. Kijk even naar de controller.', 1);
+      else {
+        if (zoneMode === 'floor') corners.push(N.clone());
+        else if (!pendA) pendA = N.clone();
+        else { if (Math.hypot(N.x - pendA.x, N.z - pendA.z) > 0.2) treads.push({ a: pendA, b: N.clone() }); pendA = null; }
+        rebuildPreview(); sfx.click();
+      }
+    }
+    if (hit('grip')) { if (zoneMode === 'floor') corners.pop(); else if (pendA) pendA = null; else treads.pop(); rebuildPreview(); sfx.click(); }
+    if (hit('a')) { if (buildCells()) { sfx.ok(); go('play'); } else say('Zet eerst hoeken of treden.', 1); }
+    const what = zoneMode === 'floor' ? 'VLOER · ' + corners.length + ' hoeken' : 'TRAP · ' + treads.length + ' treden' + (pendA ? ' (+ links)' : '');
+    drawPanel(menu, [{ t: 'Ruimte afbakenen', s: 56, b: 1 }, { t: what, s: 44, b: 1, c: player.color },
+      { t: zoneMode === 'floor' ? 'Zet de zuigmond in elke hoek en druk op ' + bT + '.' : 'Tik elke trede aan: ' + bT + ' links, ' + bT + ' rechts.', s: 32 },
+      { t: bG + ' = laatste wissen   ·   ' + bB + ' = ' + (zoneMode === 'floor' ? 'trap' : 'vloer'), s: 30, c: '#8fb0c8' },
+      { t: bA + ' = stofzuigen!' + (corners.length < 3 && !treads.length ? '  (zonder hoeken: 3 × 3 m rond jou)' : ''), s: 34, c: '#7dffb0' },
+      { t: msg, s: 28, c: '#ffb86b' }]);
+    drawPanel(hud, [{ t: what, s: 54, b: 1, c: player.color }, { t: bA + ' = start', s: 44, c: '#7dffb0' }]);
+  }
+  else if (state === 'play') {
+    const d = D; d.t += dt;
+    if (N) {
+      const steps = d.prev ? Math.min(12, Math.ceil(d.prev.distanceTo(N) / 0.05)) : 1;
+      for (let i = 1; i <= steps; i++) { const f = i / steps; d.prev ? cleanAt(d.prev.x + (N.x - d.prev.x) * f, d.prev.y + (N.y - d.prev.y) * f, d.prev.z + (N.z - d.prev.z) * f) : cleanAt(N.x, N.y, N.z); }
+      (d.prev || (d.prev = new THREE.Vector3())).copy(N);
+    } else d.prev = null;
+    if (d.poly) stepBugs(dt, N);
+    d.mesh.material.opacity = 0.8 + Math.sin(d.t * 2.2) * 0.15;
+    for (const tk of d.tokens) tk.rotation.y += dt * 2.4;
+    for (let k = d.fly.length - 1; k >= 0; k--) {
+      const f = d.fly[k]; f.t += dt * 4; f.mesh.position.y += dt * 0.5; f.mesh.scale.setScalar(Math.max(0.01, 1 - f.t)); f.mesh.rotation.y += dt * 14;
+      if (f.t >= 1) { scene.remove(f.mesh); d.fly.splice(k, 1); }
+    }
+    hudT -= dt; if (hudT <= 0) { hudT = 0.2; drawPanel(hud, [{ t: Math.floor(d.cleaned / d.n * 100) + '%', s: 110, b: 1, c: player.color }, { t: '+ ' + fmt(player, earned()) + '  ·  ' + bB + ' = klaar', s: 44 }]); }
+    if (hit('b') || d.cleaned === d.n) finishRun();
+  }
+  else if (state === 'result') {
+    const r = lastRun, st = stat(player.id), L = [{ t: r.pct >= 95 ? 'BLINKEND!' : r.pct >= 75 ? 'Netjes!' : 'Beurt klaar', s: 60, b: 1, c: player.color },
+      { t: r.pct + '% proper  ·  ' + nl(r.m2) + ' m²  ·  ' + Math.floor(r.t / 60) + ':' + String(Math.floor(r.t % 60)).padStart(2, '0'), s: 36 },
+      { t: 'Deze beurt: + ' + fmt(player, r.earned) + '   (' + r.tokens + ' gevonden, ' + r.bugs + ' stofmijten)', s: 32 },
+      { t: player.goal + ': ' + fmt(player, st.earned), s: 46, b: 1, c: player.color }];
+    if (player.target) L.push({ t: nl(st.earned / player.target * 100, 3) + '% van de motor · nog ' + Math.ceil((player.target - st.earned) / (player.perM2 * 2)).toLocaleString('nl-BE') + ' m² te gaan', s: 28, c: '#8fb0c8' });
+    L.push({ t: PLAYERS.map(p => p.name + ' ' + fmt(p, stat(p.id).earned)).join('   ·   '), s: 26, c: '#8fb0c8' });
+    L.push({ t: bT + ' = nog eens   ·   ' + bA + ' = andere ruimte   ·   ' + bB + ' = andere speler', s: 28, c: '#7dffb0' });
+    drawPanel(menu, L);
+    if (hit('trigger') && armed) { resetRun(); sfx.click(); go('play'); }
+    else if (hit('a')) { clearZones(); go('zone'); }
+    else if (hit('b')) { clearZones(); go('player'); }
+  }
+
+  // het kleine paneel hangt net voorbij de zuigmond en kijkt naar jou
+  hud.mesh.visible = !!N && (state === 'zone' || state === 'play');
+  if (hud.mesh.visible) {
+    const dx = N.x - camPos.x, dz = N.z - camPos.z, l = Math.hypot(dx, dz) || 1;
+    hud.mesh.position.set(N.x + dx / l * 0.22, N.y + 0.1, N.z + dz / l * 0.22); hud.mesh.lookAt(camPos);
+  }
+  // het grote paneel komt mee als je je wegdraait
+  if (!SIM && menu.mesh.visible) {
+    const to = menu.mesh.position.clone().sub(camPos); to.y = 0; const f = camDir.clone(); f.y = 0;
+    if (to.lengthSq() > 6 || (f.lengthSq() > 0.01 && f.normalize().dot(to.normalize()) < 0.45)) placeMenu();
+  }
+}
+function clearZones() { corners = []; treads = []; pendA = null; rebuildPreview(); disposeRun(); }
+function finishCalib() {
+  let best = null;
+  grips.forEach((g, i) => {
+    const r = solvePivot(samples[i]); if (!r || r.spread < 0.3 || r.p.length() < 0.12 || r.p.length() > 1.8) return;
+    if (!best || r.rms < best.rms) best = { ...r, hand: g.userData.src.handedness };
+  });
+  holdT = 0; samples = [[], []]; armed = false;
+  if (!best) return say('Te weinig beweging gezien. Kantel de steel verder, in twee richtingen.', 1);
+  if (best.rms > 0.035) return say('De zuigmond verschoof (' + nl(best.rms * 100) + ' cm). Probeer opnieuw.', 1);
+  calibP = best.p; save.calib = { p: best.p.toArray(), hand: best.hand }; persist();
+  go('zone'); say('Gelukt, tot op ' + nl(best.rms * 100) + ' cm. De ring toont de zuigmond.');
+}
+function finishRun() {
+  const d = D, st = stat(player.id), e = earned(), m2 = d.cleaned * d.cs * d.cs;
+  lastRun = { pct: Math.floor(d.cleaned / d.n * 100), m2, t: d.t, earned: e, tokens: d.gotTokens, bugs: d.gotBugs };
+  st.m2 += m2; st.earned += e; st.runs++; persist();
+  sfx.fanfare(); go('result');
+}
+
+/* ---------- lus ---------- */
+let last = 0;
+function frame(t) {
+  const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
+  camera.getWorldPosition(camPos); camera.getWorldDirection(camDir);
+  if (!SIM) readXRInput();
+  step(dt);
+  renderer.render(scene, camera);
+  pressed.clear();
+}
+window.__t = { get state() { return state; }, get D() { return D; }, get lastRun() { return lastRun; }, frame, save: () => save };
+
+/* ---------- starten ---------- */
+(async () => {
+  let ok = false; try { ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-ar'); } catch (e) {}
+  $('bar').disabled = !ok;
+  $('note').textContent = ok ? 'Headset gevonden.' : 'Geen passthrough-headset gevonden. Open deze pagina in de Quest-browser, of probeer de desktop-test.';
+})();
+$('bar').onclick = async () => {
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume();
+    const s = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'] });
+    await renderer.xr.setSession(s);
+    SIM = false; $('start').style.display = 'none'; go('player');
+    s.addEventListener('end', () => { renderer.setAnimationLoop(null); $('start').style.display = 'flex'; });
+    renderer.setAnimationLoop(frame);
+  } catch (e) { $('note').textContent = 'Starten lukte niet: ' + e.message; }
+};
+$('bsim').onclick = () => {
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {}
+  SIM = true; $('start').style.display = 'none'; $('simhelp').style.display = 'block';
+  scene.background = new THREE.Color(0x1a2026);
+  const grid = new THREE.GridHelper(8, 16, 0x3a4a55, 0x2a343c); scene.add(grid);
+  camera.position.set(0, 2.5, 2.5); camera.lookAt(0, 0.3, -0.1); camera.updateMatrixWorld();
+  camera.getWorldPosition(camPos); go('player');
+  if (!new URLSearchParams(location.search).has('manual')) renderer.setAnimationLoop(frame);
+};
+</script>
+</body></html>
