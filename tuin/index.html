@@ -47,13 +47,13 @@ const P={
  straat:{n:'Straat',x:8.7,y:-2.7,z:.78,yaw:95,d:'Open voortuin zonder haag. Links de oprit van 6 m, rechts de meerstammige boom.',l:{oprit:0,voordeur:0}},
  oprit:{n:'Oprit',x:5.6,y:6.45,z:1.35,yaw:172,d:'De elektrische wagen staat achteruit, met de laadklep naar het laadpunt op de huishoek.',l:{straat:0,carport:[3.0,8.4],voordeur:0}},
  carport:{n:'Carport',x:2.72,y:9.45,z:1.50,yaw:112,d:'3,23 × 6,36 m. De sportwagen staat dicht bij de schutting, zodat het portier aan de huiskant open kan.',l:{oprit:[4.2,7.2],trailer:[2.75,17]}},
- trailer:{n:'Trailer',x:2.75,y:22.7,z:1.66,yaw:-112,d:'De laadklep opent naar de tuin. De motor komt langs de andere kant van het huis en over het terras, dat ligt op hetzelfde niveau.',l:{terras:0,gazon:0,carport:[2.6,17]}},
- voordeur:{n:'Voordeur',x:12.75,y:3.3,z:1.17,yaw:120,d:'Recht pad van grote platen. Groenblijvende bodembedekker en dwergdennen, zonder snoeiwerk.',l:{straat:0,oprit:0,terras:[15,15]}},
- terras:{n:'Terras',x:11.35,y:21.35,z:1.58,yaw:75,d:'8,50 × 3,50 m, keerwand van 48 cm. Geen trap: rechts loop je over de grashelling naar het gazon.',l:{gazon:0,ligstoel:0,trailer:0,voordeur:[15,18.5]}},
+ trailer:{n:'Trailer',x:2.75,y:22.7,z:1.54,yaw:-112,d:'De laadklep opent naar de tuin. De motor komt langs de andere kant van het huis en over het terras, dat ligt op hetzelfde niveau.',l:{terras:0,gazon:0,carport:[2.6,17]}},
+ voordeur:{n:'Voordeur',x:12.75,y:3.3,z:1.17,yaw:120,d:'Recht pad met een plantstrook van 80 cm ernaast. Het deksel van de waterput ligt vrij in het gazon.',l:{straat:0,oprit:0,terras:[15,15]}},
+ terras:{n:'Terras',x:11.35,y:21.35,z:1.58,yaw:75,d:'9,75 × 3,50 m, nu tot aan de hoek van het huis. Geen trap: aan beide kanten loop je over een grashelling naar het gazon.',l:{gazon:0,ligstoel:0,trailer:0,voordeur:[15,18.5]}},
  gazon:{n:'Gazon',x:12.2,y:26.3,z:2.06,yaw:-115,d:'Vlak gazon op 48 cm boven het terras, gelijk met de bovenkant van de keerwand.',l:{terras:0,ligstoel:0,trailer:0}},
  ligstoel:{n:'Avondzonhoek',x:14.4,y:27.9,z:1.69,yaw:-140,d:'Achteraan rechts, waar de avondzon het langst blijft. Dit beeld is op zithoogte.',l:{gazon:0,terras:0}}};
 const M={lente:{n:'Lente-bbq',t:'Zaterdag in april, 16 u.'},herfst:{n:'Vertrek 8 u',t:'Schooldag in oktober, zonsopgang.'},winter:{n:'Thuis 17 u',t:'December, net na zonsondergang.'},zomer:{n:'Zomeravond',t:'Juni, 22.30 u.'}},MK=Object.keys(M);
-const G={straat:-.87,oprit:-.30,carport:-.12,trailer:.04,voordeur:-.48,terras:-.04,gazon:.44,ligstoel:.44};
+const G={straat:-.87,oprit:-.30,carport:-.12,trailer:-.08,voordeur:-.48,terras:-.04,gazon:.44,ligstoel:.44};
 const D2R=Math.PI/180,$=q=>document.querySelector(q),Q=new URLSearchParams(location.search);
 const v3=(x,y,z)=>new THREE.Vector3(x,z,-y);
 const renderer=new THREE.WebGLRenderer({canvas:$('#c'),antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.xr.enabled=true; renderer.xr.setReferenceSpaceType('local');
@@ -136,7 +136,7 @@ for(const k of MK){const b=document.createElement('button');b.dataset.m=k;b.text
 const strip=$('#strip'),ids=Object.keys(P);
 for(const id of ids){const b=document.createElement('button');b.dataset.id=id;b.innerHTML=`<img alt="" width="224" height="132"><span>${P[id].n}</span>`;b.onclick=()=>go(id);strip.append(b)}
 $('#plan').innerHTML=`<svg viewBox="-1 -5 19.7 36" role="img" aria-label="Plattegrond met standpunten"><g transform="translate(0,25) scale(1,-1) translate(0,-5) translate(0,4)">
-<rect x="0" y="0" width="17.7" height="30" fill="#5d6f42" opacity=".75"/><path d="M0 0h5.95v5.3H3.3V16.45H0z" fill="#8b8a85"/><rect x="10" y="0" width="1.2" height="8" fill="#c9c7c0"/><rect x="9.75" y="7.97" width="2.15" height="2.3" fill="#c9c7c0"/><rect x="4.55" y="19.62" width="8.5" height="3.5" fill="#c9c7c0"/><path d="M4.5 24.6V23.15H13.1V26.6" fill="none" stroke="#2b2d2e" stroke-width=".3"/>
+<rect x="0" y="0" width="17.7" height="30" fill="#5d6f42" opacity=".75"/><path d="M0 0h5.95v5.3H3.3V16.45H0z" fill="#8b8a85"/><rect x="10" y="0" width="1.2" height="8" fill="#c9c7c0"/><rect x="9.75" y="7.97" width="2.15" height="2.3" fill="#c9c7c0"/><rect x="3.3" y="19.62" width="9.75" height="3.5" fill="#c9c7c0"/><path d="M4.5 24.6V23.15H13.1V26.6" fill="none" stroke="#2b2d2e" stroke-width=".3"/>
 <path d="M3.3 7.97h6.45v2.3h4.5v9.35H3.3z" fill="#a4553a"/><rect x=".05" y="9.97" width="3.2" height="6.36" fill="#2e3133"/><rect x=".2" y="28.95" width="17.3" height=".8" rx=".4" fill="#31461f"/><circle cx="15.2" cy="3.4" r="1.7" fill="#31461f"/>
 <g id="kijk"><path d="M0 0L5 2.9A5.8 5.8 0 0 0 5 -2.9z" fill="#ffc27a" opacity=".55"/></g>${ids.map(i=>`<circle class="p" data-id="${i}" cx="${P[i].x}" cy="${P[i].y}" r=".85" fill="#f3f1ea" stroke="#101412" stroke-width=".25"><title>${P[i].n}</title></circle>`).join('')}</g></svg>`;
 $('#plan').onclick=e=>{const i=e.target.dataset?.id;if(i)go(i)};
