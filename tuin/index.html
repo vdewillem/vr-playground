@@ -177,7 +177,7 @@ function size(){renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerW
 // ---- VR-sessie
 const anker0=()=>world.position.set(0,0,0);
 if(navigator.xr?.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok=>{if(ok)$('#vr').style.display='block'}).catch(()=>{});
-$('#vr').onclick=async()=>{try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['hand-tracking']});renderer.xr.setFramebufferScaleFactor(1.15);await renderer.xr.setSession(s);renderer.xr.setFoveation(.4);rig.rotation.y=look.yaw-Math.PI/2;knop.rotation.y=rig.rotation.y;knop.visible=true;await wacht(12);anker();
+$('#vr').onclick=async()=>{await notes.micOn(); /* eerst de microfoon, in VR kan je die vraag niet goed beantwoorden */ try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['hand-tracking']}).catch(e=>{if(e.name==='SecurityError')$('#vr').textContent='Tik nog eens voor VR';throw e});$('#vr').textContent='Bekijk in VR';renderer.xr.setFramebufferScaleFactor(1.15);await renderer.xr.setSession(s);renderer.xr.setFoveation(.4);rig.rotation.y=look.yaw-Math.PI/2;knop.rotation.y=rig.rotation.y;knop.visible=true;await wacht(12);anker();
   s.addEventListener('end',()=>{rig.rotation.y=0;knop.visible=false;anker0();size()})}catch(e){console.error(e)}};
 // ---- Field Notes: X inhouden (links) of N, en inspreken wat je ervan vindt
 const notes=createFieldNotes({game:'tuin',renderer,scene,camera:cam,
@@ -186,7 +186,7 @@ const notes=createFieldNotes({game:'tuin',renderer,scene,camera:cam,
 notes.mountPanel($('#fieldnotes'));
 $('#nb').onclick=()=>{const p=$('#np');p.hidden=!p.hidden;$('#nb').setAttribute('aria-expanded',!p.hidden)};
 {const b=$('#praat'),af=()=>{if(b.classList.contains('op')){b.classList.remove('op');b.textContent='Houd ingedrukt en spreek in';notes.button(false)}};
-b.onpointerdown=async e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(!notes._S.stream){await notes.micOn();if(!notes._S.stream)return;b.textContent='Microfoon staat aan. Houd opnieuw ingedrukt';return}b.classList.add('op');b.textContent='Opname loopt, laat los om te bewaren';notes.button(true)};b.onpointerup=b.onpointercancel=af;b.oncontextmenu=e=>e.preventDefault()}
+b.onpointerdown=async e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(!notes._S.stream){if(!await notes.micOn())return;b.textContent='Microfoon staat aan. Houd opnieuw ingedrukt';return}b.classList.add('op');b.textContent='Opname loopt, laat los om te bewaren';notes.button(true)};b.onpointerup=b.onpointercancel=af;b.oncontextmenu=e=>e.preventDefault()}
 const hp=new THREE.Vector3(),wp=new THREE.Vector3(),btn=[0,0],btb=[0,0];let last=0,uit=0;
 function frame(now){
   const dt=Math.min(.1,(now-last)/1000);last=now; const xr=stereo();

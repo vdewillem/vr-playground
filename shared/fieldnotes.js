@@ -110,10 +110,16 @@ export function createFieldNotes(opt) {
   refreshCounts();
 
   /* microphone */
-  async function micOn() {
-    if (S.stream) return true;
+  // a headset can take the microphone away (sleep, switching apps, entering VR): only a live track counts
+  const micLive = () => !!S.stream && S.stream.getAudioTracks().some(t => t.readyState === 'live');
+  let micP = null;
+  const micOn = () => micLive() ? Promise.resolve(true) : micP || (micP = askMic().finally(() => { micP = null; }));
+  async function askMic() {
+    S.stream = null;
     try {
-      S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      S.stream = st; S.micError = '';
+      for (const t of st.getAudioTracks()) t.addEventListener('ended', () => { if (S.stream === st) { S.stream = null; S.an = null; paintPanel(); } });
       localStorage.setItem('fieldnotes-mic', '1');
       try {
         S.AC = S.AC || new (window.AudioContext || window.webkitAudioContext)(); S.AC.resume();
@@ -182,17 +188,23 @@ export function createFieldNotes(opt) {
     if (S.recording || S.busy) return;
     S.recording = true; S.t0 = performance.now(); S.snapWanted = true; S.snap = null; S.chunks = [];
     try { S.state = { ...(getState ? getState() : {}), view: viewInfo() }; } catch (e) { S.state = { error: String(e) }; }
-    if (S.stream && mime) {
+    S.rec = null;
+    if (micLive()) record();
+    else micOn().then(ok => { if (ok && S.recording && !S.rec) record(); }); // bring the microphone back while you hold the button
+    beep(true); buzz(0.5, 40);
+  }
+  function record() {
+    if (S.AC && S.AC.state === 'suspended') S.AC.resume();
+    if (mime) {
       try { S.rec = new MediaRecorder(S.stream, { mimeType: mime, audioBitsPerSecond: 32000 }); S.rec.ondataavailable = e => e.data.size && S.chunks.push(e.data); S.rec.start(); }
       catch (e) { S.rec = null; }
-    } else S.rec = null;
-    beep(true); buzz(0.5, 40);
+    }
   }
   async function stop() {
     if (!S.recording) return; S.recording = false; S.busy = true;
     const dur = (performance.now() - S.t0) / 1000;
     let audio = null;
-    if (S.rec) { await new Promise(ok => { S.rec.onstop = ok; try { S.rec.stop(); } catch (e) { ok(); } }); if (S.chunks.length) audio = new Blob(S.chunks, { type: S.rec.mimeType || mime }); }
+    if (S.rec) { await new Promise(ok => { S.rec.onstop = ok; setTimeout(ok, 1500); try { if (S.rec.state === 'inactive') setTimeout(ok, 100); else S.rec.stop(); } catch (e) { ok(); } }); if (S.chunks.length) audio = new Blob(S.chunks, { type: S.rec.mimeType || mime }); }
     S.rec = null; beep(false); buzz(0.3, 30);
     if (dur < 0.4) { S.busy = false; showToast('Hold to record', 'keep the button down while you talk'); return; }
     let image = null; try { image = await S.snap; } catch (e) {}
@@ -202,7 +214,7 @@ export function createFieldNotes(opt) {
     try { await putNote(note); } catch (e) { S.busy = false; showToast('Could not save note', String(e.message || e)); return; }
     S.total++; S.unsent++;
     const sent = link.send({ k: 'note', note: await packNote(note) });
-    showToast('Note ' + S.total + ' saved', !audio ? 'no microphone: picture and position only' : sent ? 'sent to the inbox' : link.code ? 'kept on the headset, sent later' : 'kept on the headset');
+    showToast('Note ' + S.total + ' saved', !audio ? 'NO SOUND: microphone is off' : sent ? 'sent to the inbox' : link.code ? 'kept on the headset, sent later' : 'kept on the headset');
     S.busy = false; paintPanel();
   }
   function showToast(a, b) { S.toast = [a, b]; S.toastT = 3; drawBadge(a, b, false, null); }
@@ -261,7 +273,7 @@ export function createFieldNotes(opt) {
   }
   function paintPanel() {
     if (!S.ui) return; const b = S.ui.querySelector('[data-mic]'), st = S.ui.querySelector('[data-st]');
-    if (b) { b.textContent = S.stream ? 'Microphone on' : S.micError ? 'Try microphone again' : 'Turn on microphone'; b.classList.toggle('on', !!S.stream); }
+    if (b) { b.textContent = micLive() ? 'Microphone on' : S.micError ? 'Try microphone again' : 'Turn on microphone'; b.classList.toggle('on', micLive()); }
     if (st) {
       const ln = { off: '', connecting: 'connecting…', on: '● inbox connected', away: 'inbox not reachable, notes wait here' }[link.status] || '';
       const cnt = S.unsent ? ` · ${S.unsent} note${S.unsent > 1 ? 's' : ''} waiting to send` : S.total ? ` · ${S.total} note${S.total > 1 ? 's' : ''} sent` : '';
