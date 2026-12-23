@@ -24,7 +24,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button
 <div id="kop" class="glas"><h1 id="t"></h1><p id="s"></p><p id="uitleg"></p><p><a href="../tuin/">Naar de 360°-beelden</a></p></div>
 <div id="r"><button id="vr">Bekijk in VR</button><button id="nb" class="glas" aria-expanded="false" aria-controls="np">Notities</button></div>
 <div id="np" class="glas" hidden><div id="fieldnotes"></div><button id="praat">Houd ingedrukt en spreek in</button></div>
-<div id="onder"><div id="pn" class="glas rij" role="group" aria-label="Plek"></div></div>
+<div id="onder"><div class="glas rij"><button id="zs" aria-pressed="true">Zichtscherm</button></div><div id="pn" class="glas rij" role="group" aria-label="Plek"></div></div>
 <a id="bron" href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Auto's: bewerkt van Car Concept, CC BY 4.0</a>
 <div id="laad"><span id="lt">De tuin wordt geladen</span><i></i></div>
 <script type="module">
@@ -39,7 +39,7 @@ const renderer=new THREE.WebGLRenderer({canvas:$('#c'),antialias:true,powerPrefe
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(72,1,.05,3000),rig=new THREE.Group();rig.add(cam);scene.add(rig);
 /* ---------- laden ---------- */
 let klaar=0,totaal=1;const stap=()=>{klaar++;$('#laad').style.setProperty('--f',Math.min(1,klaar/totaal))};
-const D='data/',haal=async f=>{const r=await fetch(D+f+'?v=6');if(!r.ok)throw new Error(f);return r};
+const D='data/',haal=async f=>{const r=await fetch(D+f+'?v=7');if(!r.ok)throw new Error(f);return r};
 const gz=async f=>new Response((await haal(f)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 async function beeld(f,{flip=false,srgb=false,mip=false,rep=false}={}){const im=await createImageBitmap(await (await haal(f)).blob(),{imageOrientation:flip?'flipY':'none',colorSpaceConversion:'none',premultiplyAlpha:'none'});const t=new THREE.Texture(im);t.flipY=false;t.colorSpace=srgb?THREE.SRGBColorSpace:THREE.NoColorSpace;t.generateMipmaps=mip;t.magFilter=THREE.LinearFilter;t.minFilter=mip?THREE.LinearMipmapLinearFilter:THREE.LinearFilter;t.wrapS=t.wrapT=rep?THREE.RepeatWrapping:THREE.ClampToEdgeWrapping;if(mip)t.anisotropy=4;t.needsUpdate=true;return t}
 const info=await (await haal('info.json')).json();
@@ -92,6 +92,9 @@ const terras=t=>kast[t]??=(async()=>{const i=info.ter[t],G=new THREE.Group(),[lm
  G.add(...ms);G.visible=false;scene.add(G);renderer.initTexture(lm);return{G,gl,gr,hf,i}})();
 let nu=null;const half=v=>{const s=v&32768?-1:1,e=v>>10&31,f=v&1023;return e?s*2**(e-15)*(1+f/1024):s*2**-14*f/1024};
 const hoogte=(x,y)=>{if(y<0)return -.70+.03*y;const [w,hh]=info.grond;const i=Math.min(w-1,Math.max(0,x/17.7*w|0)),j=Math.min(hh-1,Math.max(0,y/30*hh|0));return half(nu.hf[(j*w+i)*2])};
+const scherm={aan:true,G:null,gl:null};
+function schermZet(v){scherm.aan=v;try{localStorage.setItem('tuin-scherm',v?1:0)}catch{}if(scherm.G)scherm.G.visible=v;if(nu)U.gl.value=v&&scherm.gl||nu.gl;const b=$('#zs');b.setAttribute('aria-pressed',v)}
+try{scherm.aan=localStorage.getItem('tuin-scherm')!=='0'}catch{}
 const KAMER=[[3.68,13.87,15.72,19.24],[8.27,13.87,11.75,15.75],[9.51,13.87,10.65,11.8]];
 const MEUBEL=[[3.7,7.2,15.74,16.34],[3.7,4.3,16.34,18.7],[5.35,7.35,17.2,18.15],[5.6,7.1,18.15,18.45],[9.85,12.15,16.6,18.3],[9.75,12.65,11.92,12.98],[10.55,11.85,13.55,14.15],[8.27,8.7,12.6,14.9],[13.2,13.5,12.2,12.5]];
 const AUTO=[[.64,2.56,4.17,8.93],[.21,2.27,10.35,14.87],[3.75,5.49,.73,4.77]];
@@ -104,8 +107,10 @@ function vrij(x,y,r=.2){ // kan je hier staan?
   if(![[r,r],[r,-r],[-r,r],[-r,-r]].every(([a,b])=>kamer(x+a,y+b)))return false;
   r=.14;return !MEUBEL.some(m=>in_(...m))}
  if(!deur&&(in_(3.3,14.25,10.27,19.62)||in_(3.3,9.75,7.97,10.27)))return false;
- if(in_(info.tr[0]-.1,info.tr[0]+1.68,info.tr[1]-1.1,info.tr[1]+2.6)||(x<info.tr[0]+1.6&&y>info.tr[1]+2.5&&y<info.tr[1]+4)||in_(2.55,3.3,17.5,18.75)||in_(7.4,9.8,20.65,21.65)||in_(i.bbq[0]-.95,i.bbq[0]+.95,i.bbq[1]-.28,i.bbq[1]+.28)||(x>.2-r&&x<2.95+r&&y>26.85-r&&y<28.25+r))return false;
+ if(in_(info.tr[0]-.1,info.tr[0]+1.68,info.tr[1]-1.1,info.tr[1]+2.6)||(x<info.tr[0]+1.6&&y>info.tr[1]+2.5&&y<info.tr[1]+4)||in_(2.55,3.3,17.5,18.75)||in_(7.4,9.8,20.65,21.65)||in_(i.bbq[0]-.95,i.bbq[0]+.95,i.bbq[1]-.28,i.bbq[1]+.28))return false;
  if(Math.hypot(x-15.2,y-3.4)<.55)return false;
+ if(scherm.aan&&(in_(15.59,17.7,10.4,10.44)||(y>10.4-r&&y<10.44+r&&x>14.2&&x<14.4+r)))return false; // de poort zelf laat je door
+ if(in_(10.72,11.63,9.82,10.27))return false;
  r=Math.min(r,.14);if(in_(2.66,3.3,15.05,16.88)||AUTO.some(a=>in_(...a)))return false;
  r=.12;for(let k=0;k<i.seg.length;k++){const [a,b,c]=i.seg[k];if(in_(a-.1,b+.1,c,c+.1))return false;if(b<13&&in_(b-.1,b,c,23.12))return false}
  return !(in_(i.WL,i.XL,i.YL,24.55)||in_(13.05,13.15,i.YR,24.55))}
@@ -128,14 +133,15 @@ const gras=[[6,7500,.052,.036,2.3,2.95,0,0],[14,24000,.060,.040,5.6,6.95,2.2,2.9
  const o=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.ZeroFactor,blendDst:THREE.OneFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.ZeroFactor,vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:'void main(){gl_FragColor=vec4(1.);}'}));o.frustumCulled=false;o.renderOrder=1000;scene.add(o)}
 /* ---------- opstart ---------- */
 const uMix={value:0};
+// optioneel zichtscherm in de zijstrook: eigen licht, en het gras krijgt er zijn schaduw bij
 const lucht=beeld('achter.webp'),luchtv=beeld('voor.webp');
-{const n=info.deel.length+info.ter[ter].m.length+7;totaal=n+2}
+{const n=info.deel.length+info.ter[ter].m.length+7+info.scherm.length;totaal=n+2}
 const lmFar={value:null},far=beeld('lm_far.webp').then(t=>{lmFar.value=t;stap()}),lmVoor={value:null},voor_=beeld('lm_voor.webp').then(t=>{lmVoor.value=t;stap()}),lmBin={value:null},bin_=beeld('lm_bin.webp').then(t=>{lmBin.value=t;stap()}),LMS={far:lmFar,voor:lmVoor,bin:lmBin};
 async function begin(){
  const [lb,sa,sv,sb]=await Promise.all([gz('lut.bin'),...['spiegel','spiegel_voor','spiegel_bin'].map(f=>beeld(f+'.webp',{mip:true})),lucht,luchtv,far,voor_,bin_]);[sa,sv,sb].forEach(t=>t.wrapS=THREE.RepeatWrapping);SP.achter.value=sa;SP.voor.value=sv;SP.bin.value=sb;
  const l=new THREE.Data3DTexture(new Uint8Array(lb),33,33,33);l.magFilter=l.minFilter=THREE.LinearFilter;l.needsUpdate=true;U.lut.value=l;
  const bol=new THREE.Mesh(new THREE.SphereGeometry(1500,48,24),new THREE.ShaderMaterial({side:1,depthWrite:false,uniforms:{...zoneU('achter'),t:{value:await lucht},t2:{value:await luchtv},mx:uMix},vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.99999;}',fragmentShader:TM+'uniform sampler2D t,t2;uniform float mx;varying vec3 d;void main(){vec2 u=rond(normalize(d));gl_FragColor=uitk(mix(ont(textureLod(t,u,0.).rgb),ont(textureLod(t2,u,0.).rgb),mx),1.);}'}));bol.renderOrder=4;bol.frustumCulled=false;scene.add(bol);
- const por=porsche(info.porsche),ms=await Promise.all(info.deel.map(j=>mesh(j,j.col?null:LMS[j.set]||null)));info.deel.forEach((j,i)=>{if(j.f==='autos.bin')DICHT.autos=ms[i];if(j.f==='groen_voor.bin')DICHT.groen=ms[i]});scene.add(...ms);DICHT.eigen=await por;scene.add(DICHT.eigen);if(plek)oog(U.kop.value.x,U.kop.value.y,true);
+ const por=porsche(info.porsche),ms=await Promise.all(info.deel.map(j=>mesh(j,j.col?null:LMS[j.set]||null)));info.deel.forEach((j,i)=>{if(j.f==='autos.bin')DICHT.autos=ms[i];if(j.f==='groen_voor.bin')DICHT.groen=ms[i]});scene.add(...ms);{const [lz,gz2]=await Promise.all([beeld('lm_scherm.webp'),beeld('gras_scherm.webp')]),h={value:lz};scherm.gl=gz2;scherm.G=new THREE.Group();scherm.G.add(...await Promise.all(info.scherm.map(j=>mesh(j,j.col?null:h))));scene.add(scherm.G);schermZet(scherm.aan)}DICHT.eigen=await por;scene.add(DICHT.eigen);if(plek)oog(U.kop.value.x,U.kop.value.y,true);
 }
 /* ---------- wisselen en verplaatsen ---------- */
 const look={yaw:0,pitch:-.12,vy:0,vp:0};let plek='tafel',bezig=false,licht=0,anim=null;
@@ -155,9 +161,10 @@ const naar=p=>ga(P[p].x,P[p].y,P[p].a,p);
 const DICHT={}; // wat achter het huis verscholen zit, wordt niet getekend
 function oog(x,y,direct){if(DICHT.groen){const bi=binnen(x,y),f=(tx,ty)=>x+(tx-x)*(y-19.62)/(y-ty),a=y>19.7&&x>3.3&&f(.3,14.85)>3.7;DICHT.autos.visible=!(bi||a);if(DICHT.eigen)DICHT.eigen.visible=DICHT.autos.visible;DICHT.groen.visible=!(a&&x<14.2&&f(17.2,3)<13.8&&f(3.4,1)>3.7)}
  const b=binnen(x,y)?1:0;uIn.value=b;const f=direct?1:.06;uBi.value+=((b?BE:2)/8-uBi.value)*f;uBu.value+=((b?1.25:1)-uBu.value)*f;uMix.value=1-Math.min(1,Math.max(0,(y-10)/5))}
-async function wissel(t){if(bezig||(t===ter&&nu))return;bezig=true;const k=await terras(t);if(nu)await fade(0,130);if(nu)nu.G.visible=false;nu=k;ter=t;k.G.visible=true;U.gr.value=k.gr;U.gl.value=k.gl;ui();if(hoofd().lengthSq()>0&&klaarVoor)rig.position.y=hoogte(U.kop.value.x,U.kop.value.y);if(klaarVoor)await fade(1,200);bezig=false}
+async function wissel(t){if(bezig||(t===ter&&nu))return;bezig=true;const k=await terras(t);if(nu)await fade(0,130);if(nu)nu.G.visible=false;nu=k;ter=t;k.G.visible=true;U.gr.value=k.gr;U.gl.value=scherm.aan&&scherm.gl||k.gl;ui();if(hoofd().lengthSq()>0&&klaarVoor)rig.position.y=hoogte(U.kop.value.x,U.kop.value.y);if(klaarVoor)await fade(1,200);bezig=false}
 const volgP=(d=1)=>naar(PK[(Math.max(PK.indexOf(plek),d<0?0:-1)+d+PK.length)%PK.length]);let klaarVoor=false;
 function ui(){$('#t').textContent=`Terras ${T[ter].m}`;$('#s').textContent=`${String(info.ter[ter].m2).replace('.',',')} m², met 45 cm planten tegen de keerwand. Zaterdag in april, 16 u.`;for(const b of $('#pn').children){const n=b.dataset.k===plek;b.setAttribute('aria-pressed',n);if(n){const p=$('#pn');p.scrollLeft=b.offsetLeft-p.offsetLeft-(p.clientWidth-b.offsetWidth)/2}}history.replaceState(null,'',location.search+`#${plek}`)}
+$('#zs').onclick=()=>schermZet(!scherm.aan);
 for(const k of PK){const b=document.createElement('button');b.dataset.k=k;b.textContent=P[k].n;b.onclick=()=>naar(k);$('#pn').append(b)}
 $('#uitleg').textContent=matchMedia('(pointer:coarse)').matches?'Sleep om te kijken, tik op de grond om ernaartoe te gaan.':'Sleep om te kijken, wandel met de pijltjes of WASD, klik op de grond om ernaartoe te gaan.';
 /* ---------- muis, toetsen, aanraken ---------- */
@@ -177,7 +184,7 @@ const hand=[0,1].map(i=>{const c=renderer.xr.getController(i),g=renderer.xr.getC
 scene.add(new THREE.HemisphereLight(0xffffff,0xb9b3a6,1.9));{const z=new THREE.DirectionalLight(0xffffff,1.3);z.position.set(.7,.7,-.2);scene.add(z)}
 import('three/addons/webxr/XRControllerModelFactory.js').then(({XRControllerModelFactory:F})=>{const f=new F();for(const c of hand){const m=f.createControllerModel(c.userData.g);c.userData.g.add(m);c.userData.model=m}}).catch(e=>console.warn('controllermodel',e));
 let uitleg=true;
-const WAT={right:[['xr-standard-trigger','Trekker','verspringen'],['xr-standard-thumbstick','Stick','vooruit: verspringen, opzij: draaien'],['b-button','B','vorige plek'],['a-button','A','volgende plek']],left:[['xr-standard-trigger','Trekker','verspringen'],['xr-standard-thumbstick','Stick','vooruit: verspringen, opzij: draaien'],['y-button','Y','uitleg aan of uit'],['x-button','X','inhouden: spreek een notitie in']]};
+const WAT={right:[['xr-standard-trigger','Trekker','verspringen'],['xr-standard-thumbstick','Stick','vooruit: verspringen, opzij: draaien'],['xr-standard-squeeze','Greep','zichtscherm aan of uit'],['b-button','B','vorige plek'],['a-button','A','volgende plek']],left:[['xr-standard-trigger','Trekker','verspringen'],['xr-standard-thumbstick','Stick','vooruit: verspringen, opzij: draaien'],['xr-standard-squeeze','Greep','zichtscherm aan of uit'],['y-button','Y','uitleg aan of uit'],['x-button','X','inhouden: spreek een notitie in']]};
 function etiket(k,t){const c=document.createElement('canvas'),g=c.getContext('2d'),F1='700 40px system-ui,sans-serif',F2='500 36px system-ui,sans-serif';g.font=F1;const a=g.measureText(k).width;g.font=F2;const b=g.measureText(t).width;c.width=Math.ceil(a+b+74);c.height=68;g.fillStyle='rgba(16,20,18,.92)';g.beginPath();g.roundRect(0,0,c.width,68,20);g.fill();g.fillStyle='#ffc27a';g.beginPath();g.roundRect(6,6,a+28,56,15);g.fill();g.textBaseline='middle';g.fillStyle='#161a18';g.font=F1;g.fillText(k,20,36);g.fillStyle='#f3f1ea';g.font=F2;g.fillText(t,a+48,36);
  const x=new THREE.CanvasTexture(c);x.colorSpace=THREE.SRGBColorSpace;const s=new THREE.Sprite(new THREE.SpriteMaterial({map:x,depthTest:false,transparent:true}));s.scale.set(c.width*.00025,.017,1);s.renderOrder=10;return s}
 function etiketten(mikt){for(const c of hand){const u=c.userData,mc=u.model?.motionController;if(!u.src)continue;
@@ -196,9 +203,9 @@ let sessie0=0;
 $('#vr').onclick=async()=>{await notes.micOn();/* eerst de microfoon: in VR kan je die vraag niet goed beantwoorden */try{const s=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor'],optionalFeatures:['bounded-floor']}).catch(e=>{if(e.name==='SecurityError')$('#vr').textContent='Tik nog eens voor VR';throw e});$('#vr').textContent='Bekijk in VR';renderer.xr.setFramebufferScaleFactor(1);await renderer.xr.setSession(s);renderer.xr.setFoveation(.7);sessie0=12;s.addEventListener('end',()=>{rig.rotation.y=0;const [x,y]=U.kop.value.toArray();size();zet(x,y);boog.visible=ring.visible=false})}catch(e){console.error(e)}};
 /* ---------- Field Notes: X inhouden (links) of N ---------- */
 const meet={n:0,t:0,fps:0,traag:0,trap:0};
-const notes=createFieldNotes({game:'tuin-lopen',renderer,scene,camera:cam,getState:()=>{const p=hoofd();blik();return{terras:`${T[ter].n}, ${T[ter].m}`,plek_m:[+p.x.toFixed(1),+(-p.z).toFixed(1)],kijkrichting_graden:Math.round(Math.atan2(-kopRi.z,kopRi.x)/D2R),kijkt_naar:kijkt(p,kopRi),moment:'lente-bbq',fps:Math.round(meet.fps),link:location.origin+location.pathname+`#${plek}`}},prepSnap:()=>{U.lin.value=1;return()=>{U.lin.value=0}}});
+const notes=createFieldNotes({game:'tuin-lopen',renderer,scene,camera:cam,getState:()=>{const p=hoofd();blik();return{terras:`${T[ter].n}, ${T[ter].m}`,plek_m:[+p.x.toFixed(1),+(-p.z).toFixed(1)],kijkrichting_graden:Math.round(Math.atan2(-kopRi.z,kopRi.x)/D2R),kijkt_naar:kijkt(p,kopRi),moment:'lente-bbq',zichtscherm:scherm.aan?'aan':'uit',fps:Math.round(meet.fps),link:location.origin+location.pathname+`#${plek}`}},prepSnap:()=>{U.lin.value=1;return()=>{U.lin.value=0}}});
 function kijkt(p,d){ // wat ligt er in het midden van je blik
- let best='',hoek=.45;const L={tafel:[8.6,21.15],'bbq':nu.i.bbq,trailer:[1.2,20.2],warmtepomp:[2.85,18.1],vuilbakken:[2.93,15.95],carport:[1.65,13.1],'Tesla en laadpunt':[1.6,6.5],voordeur:[9.75,9.75],voorgevel:[6.5,8],voortuin:[14.8,3.4],straat:[9,-5],leibomen:[p.x,29.35],ligstoelen:[15.8,27.5],'zijstrook rechts':[16,14],'houten schutting':[0,p.z*-1],achtergevel:[8.8,19.6],keerwand:[8.8,nu.i.YR]};if(binnen(p.x,-p.z))Object.assign(L,{kookeiland:[6.35,17.6],eettafel:[11,17.4],zetel:[11.2,12.4],'keukenraam':[5.8,19.4],'groot raam':[11,19.4]});const achter=['tafel','bbq','leibomen','ligstoelen','achtergevel','keerwand'],voor=['vuilbakken','carport','Tesla en laadpunt','voordeur','voorgevel','voortuin','straat'],py=-p.z,weg=binnen(p.x,py)?[...voor,'warmtepomp','trailer','achtergevel']:py>19.7?(p.x<3.4?['voordeur','voorgevel','voortuin','straat']:[...voor,'warmtepomp']):py<10.3?[...achter,'zijstrook rechts']:[];weg.forEach(k=>delete L[k]);const a=Math.atan2(-d.z,d.x);for(const k in L){let v=Math.abs(Math.atan2(L[k][1]+p.z,L[k][0]-p.x)-a);v=Math.min(v,6.2832-v);if(v<hoek){hoek=v;best=k}}return best}
+ let best='',hoek=.45;const L={tafel:[8.6,21.15],'bbq':nu.i.bbq,trailer:[1.2,20.2],warmtepomp:[2.85,18.1],vuilbakken:[2.93,15.95],carport:[1.65,13.1],'Tesla en laadpunt':[1.6,6.5],voordeur:[9.75,9.75],pakketbox:[11.17,10.03],...(scherm.aan?{zichtscherm:[16,10.42]}:{}),voorgevel:[6.5,8],voortuin:[14.8,3.4],straat:[9,-5],leibomen:[p.x,29.35],ligstoelen:[15.8,27.5],'zijstrook rechts':[16,14],'houten schutting':[0,p.z*-1],achtergevel:[8.8,19.6],keerwand:[8.8,nu.i.YR]};if(binnen(p.x,-p.z))Object.assign(L,{kookeiland:[6.35,17.6],eettafel:[11,17.4],zetel:[11.2,12.4],'keukenraam':[5.8,19.4],'groot raam':[11,19.4]});const achter=['tafel','bbq','leibomen','ligstoelen','achtergevel','keerwand'],voor=['vuilbakken','carport','Tesla en laadpunt','voordeur','voorgevel','voortuin','straat'],py=-p.z,weg=binnen(p.x,py)?[...voor,'warmtepomp','trailer','achtergevel']:py>19.7?(p.x<3.4?['voordeur','voorgevel','voortuin','straat']:[...voor,'warmtepomp']):py<10.3?[...achter,'zijstrook rechts']:[];weg.forEach(k=>delete L[k]);const a=Math.atan2(-d.z,d.x);for(const k in L){let v=Math.abs(Math.atan2(L[k][1]+p.z,L[k][0]-p.x)-a);v=Math.min(v,6.2832-v);if(v<hoek){hoek=v;best=k}}return best}
 notes.mountPanel($('#fieldnotes'));
 $('#nb').onclick=()=>{const p=$('#np');p.hidden=!p.hidden;$('#nb').setAttribute('aria-expanded',!p.hidden)};
 {const b=$('#praat'),af=()=>{if(b.classList.contains('op')){b.classList.remove('op');b.textContent='Houd ingedrukt en spreek in';notes.button(false)}};
@@ -211,7 +218,7 @@ function frame(now){
   if(sessie0&&!--sessie0){const p=P[plek]||P.tafel;zet(U.kop.value.x,U.kop.value.y,klaarVoor?look.yaw/D2R:p.a)}
   let mikt=null;
   for(const c of hand){const s=c.userData.src,g=s?.gamepad;if(!g)continue;const k=c.userData.k,b=i=>!!g.buttons[i]?.pressed,ax=g.axes[2]??0,ay=g.axes[3]??0,links=s.handedness==='left';
-   if(links)notes.button(b(4),s);else if(b(4)&&!k.a)volgP();if(b(5)&&!k.b){if(links)uitleg=!uitleg;else volgP(-1)}k.a=b(4);k.b=b(5);
+   if(links)notes.button(b(4),s);else if(b(4)&&!k.a)volgP();if(b(5)&&!k.b){if(links)uitleg=!uitleg;else volgP(-1)}if(b(1)&&!k.g){k.g=1;schermZet(!scherm.aan);try{g.hapticActuators?.[0]?.pulse(.4,40)}catch{}}else if(!b(1))k.g=0;k.a=b(4);k.b=b(5);
    if(Math.abs(ax)>.7&&Math.abs(ay)<.6){if(!k.d){draai(ax>0?-1:1);k.d=1}}else if(Math.abs(ax)<.4)k.d=0;
    const m=b(0)||(k.m?ay<-.3:ay<-.7);if(m)mikt=c;else if(k.m&&doel){const [x,y]=doel;plek='';ga(x,y)}k.m=m}
   etiketten(!!mikt);if(mikt)mik(mikt);else boog.visible=ring.visible=false;
