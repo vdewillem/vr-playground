@@ -1,0 +1,168 @@
+{
+ "title": "Vliegwielmotor met euromunten",
+ "slug": "5c2e41bd-580b-4866-8fe4-fe759e58f483",
+ "version": "1798008686-8bbc",
+ "about": "Een speelgoedmotor met vier munten van 5 cent als vliegwiel, dat vijf keer sneller draait dan de wielen zodat hij na een duw blijft uitrollen.",
+ "bodies": {
+  "near_half": {
+   "label": "Helft met venster"
+  },
+  "far_half": {
+   "label": "Helft met tandwielen"
+  },
+  "rear_wheel": {
+   "label": "Achterwiel (20 tanden)",
+   "joint": "rolling"
+  },
+  "front_wheel": {
+   "label": "Voorwiel",
+   "joint": "front_roll"
+  },
+  "step_gear": {
+   "label": "Dubbel tandwiel (10 en 20 tanden)",
+   "joint": "step_turn"
+  },
+  "cup": {
+   "label": "Vliegwielbeker",
+   "joint": "flywheel"
+  },
+  "lid": {
+   "label": "Vliegwieldeksel met rondsel (8 tanden)",
+   "joint": "flywheel"
+  },
+  "coin_1": {
+   "label": "Munt van 5 cent",
+   "joint": "flywheel"
+  },
+  "coin_2": {
+   "label": "Munt van 5 cent",
+   "joint": "flywheel"
+  },
+  "coin_3": {
+   "label": "Munt van 5 cent",
+   "joint": "flywheel"
+  },
+  "coin_4": {
+   "label": "Munt van 5 cent",
+   "joint": "flywheel"
+  }
+ },
+ "joints": [
+  {
+   "name": "rolling",
+   "type": "turns",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "origin": [
+    -24.65,
+    0,
+    13
+   ],
+   "min": null,
+   "max": null,
+   "parent": null,
+   "driver": true,
+   "ratio": null
+  },
+  {
+   "name": "front_roll",
+   "type": "turns",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "origin": [
+    24.65,
+    0,
+    13
+   ],
+   "min": null,
+   "max": null,
+   "parent": null,
+   "driver": false,
+   "ratio": {
+    "of": "rolling",
+    "value": 1
+   }
+  },
+  {
+   "name": "step_turn",
+   "type": "turns",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "origin": [
+    -13.989,
+    0,
+    23.552
+   ],
+   "min": null,
+   "max": null,
+   "parent": null,
+   "driver": false,
+   "ratio": {
+    "of": "rolling",
+    "value": -2
+   }
+  },
+  {
+   "name": "flywheel",
+   "type": "turns",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "origin": [
+    0,
+    0,
+    23
+   ],
+   "min": null,
+   "max": null,
+   "parent": null,
+   "driver": false,
+   "ratio": {
+    "of": "rolling",
+    "value": 5
+   }
+  }
+ ],
+ "sound": {
+  "material": "ABS op ABS, droog; koperen munten van 3,92 g per stuk in de beker",
+  "teeth": {
+   "rear_wheel": 20,
+   "step_small": 10,
+   "step_big": 20,
+   "pinion": 8
+  },
+  "module_mm": 1,
+  "clicks_per_driver_turn": 60,
+  "meshes": [
+   {
+    "pair": "achterwiel-dubbel tandwiel",
+    "per_driver_turn": 20
+   },
+   {
+    "pair": "dubbel tandwiel-rondsel",
+    "per_driver_turn": 40
+   }
+  ],
+  "click_joint": "rolling",
+  "flywheel_turns_per_driver_turn": 5,
+  "wheel_d_mm": 26,
+  "travel_mm_per_driver_turn": 81.68,
+  "note": "Positief rolling = vooruit, richting +X. Aan rijsnelheid is dit een zoem op 40x de wielfrequentie, met daaronder het suizen van het vliegwiel. Het voorwiel heeft geen tanden en rolt enkel mee."
+ },
+ "verify": [
+  "rolling=10",
+  "rolling=-137",
+  "rolling=360"
+ ]
+}

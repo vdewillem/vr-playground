@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WERKBANK: 3D Builds in VR</title>
+<style>
+:root{--ink:#f4ecdf;--dim:#c4b7a4;--lijn:rgba(244,236,223,.18);--acc:#ffb35c}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#17120e;color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:999px;padding:9px 16px;min-height:42px;white-space:nowrap}button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.vak{background:rgba(28,21,16,.86);border:1px solid var(--lijn)}
+#kop{position:fixed;left:16px;top:16px;width:min(330px,calc(100vw - 32px));padding:14px 16px;border-radius:14px}
+#kop h1{font-size:20px;margin:0 0 4px}#kop p{margin:0;color:var(--dim)}#wijs{color:var(--acc)!important;min-height:1.4em;margin-top:8px!important}
+#r{position:fixed;right:16px;top:16px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.vol{background:var(--acc)!important;color:#21160c;font-weight:650}#vr,#ar{display:none}
+#np{position:fixed;right:16px;top:72px;width:min(400px,calc(100vw - 32px));border-radius:14px;padding:4px 14px 14px}#np .fn{border:0;padding:0}
+#onder{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:8px;pointer-events:none}
+.rij{display:flex;border-radius:999px;padding:4px;pointer-events:auto;max-width:100%;overflow-x:auto;scrollbar-width:none}.rij button[aria-pressed=true]{background:var(--acc);color:#21160c}
+@media(max-width:720px){#kop{top:72px}#kop p:not(#wijs){font-size:13px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head><body>
+<canvas id="c" aria-label="Werkbank met 3D-model"></canvas>
+<div id="kop" class="vak"><h1 id="t">Werkbank</h1><p id="s">Even laden</p><p id="wijs"></p></div>
+<div id="r"><button id="vr" class="vol">Naar de werkbank in VR</button><button id="ar" class="vak">In je eigen kamer</button><button id="nb" class="vak" aria-expanded="false" aria-controls="np">Notities</button></div>
+<div id="np" class="vak" hidden><div id="fieldnotes"></div></div>
+<div id="onder"><div id="bn" class="vak rij" role="group" aria-label="Build"></div><div id="wn" class="vak rij" role="group" aria-label="Weergave"></div><button id="mo" class="vak" style="pointer-events:auto" aria-pressed="false">Laat draaien</button></div>
+<script type="module">
+import * as THREE from 'three';
+import {createFieldNotes} from '../shared/fieldnotes.js';
+const $=q=>document.querySelector(q),V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z),TAU=Math.PI*2,clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const renderer=new THREE.WebGLRenderer({canvas:$('#c'),antialias:true,alpha:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local-floor');renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.localClippingEnabled=true;
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(50,1,.02,30),rig=new THREE.Group();rig.add(cam);scene.add(rig);const BG=new THREE.Color(0x17120e);scene.background=BG;
+
+/* ---------- licht: een geschilderde werkplaats als spiegeling, een lamp met schaduw ---------- */
+{const s=new THREE.Scene(),p=(c,k,w,h,x,y,z)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:new THREE.Color(c).multiplyScalar(k),side:2}));m.position.set(x,y,z);m.lookAt(0,0,0);s.add(m)};
+ s.add(new THREE.Mesh(new THREE.SphereGeometry(20,16,12),new THREE.MeshBasicMaterial({color:0x3a3029,side:1})));p(0xffe2b8,9,4,3,0,6,1);p(0xbfd6ff,5,3,5,-7,2,3);p(0xffc98a,2.5,3,3,7,2,-1);p(0x6b4a30,1,14,14,0,-5,0);
+ const g=new THREE.PMREMGenerator(renderer);scene.environment=g.fromScene(s,.03).texture}
+const lamp=new THREE.SpotLight(0xffe4c0,11,6,.62,.7,1.6);lamp.position.set(.35,2.45,-.3);lamp.castShadow=true;lamp.shadow.mapSize.set(1024,1024);lamp.shadow.bias=-.0004;lamp.shadow.normalBias=.004;lamp.shadow.camera.near=.4;lamp.shadow.camera.far=4;scene.add(lamp,lamp.target);
+
+/* ---------- de kamer ---------- */
+function doek(w,h,f){const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t}
+let zaad=7;const rnd=()=>(zaad=(zaad*16807)%2147483647)/2147483647;
+const hout=(n,basis,donker)=>doek(1024,1024,(g,w,h)=>{const b=w/n;for(let i=0;i<n;i++){g.fillStyle=basis[Math.floor(rnd()*basis.length)];g.fillRect(i*b,0,b,h);g.save();g.beginPath();g.rect(i*b,0,b,h);g.clip();for(let k=0;k<70;k++){const x=i*b+rnd()*b,a=rnd()*14,f=rnd()*6;g.strokeStyle=`rgba(${donker},${.04+rnd()*.13})`;g.lineWidth=.6+rnd()*2.2;g.beginPath();for(let y=0;y<=h;y+=32)g.lineTo(x+Math.sin(y/h*TAU+f)*a,y);g.stroke()}g.restore();g.fillStyle='rgba(20,10,4,.55)';g.fillRect(i*b,0,2.5,h)}});
+let achter;const kamer=new THREE.Group(),bank=new THREE.Group();scene.add(kamer);kamer.add(bank);
+{const vl=hout(9,['#5b4331','#644a35','#523c2b'],'25,14,6');vl.wrapS=vl.wrapT=1000;vl.repeat.set(3,3);const vloer=new THREE.Mesh(new THREE.PlaneGeometry(7,7),new THREE.MeshStandardMaterial({map:vl,roughness:.75,envMapIntensity:.45}));vloer.rotation.x=-Math.PI/2;vloer.receiveShadow=true;kamer.add(vloer);
+ // muren met het lamplicht erin geschilderd: kost de headset niets
+ const muur=(licht)=>doek(1024,512,(g,w,h)=>{g.fillStyle='#33443f';g.fillRect(0,0,w,h);for(let i=0;i<w;i+=64){g.fillStyle='rgba(0,0,0,.28)';g.fillRect(i,0,2,h);g.fillStyle='rgba(255,255,255,.05)';g.fillRect(i+2,0,1.5,h)}if(licht){const r=g.createRadialGradient(w/2,h*.45,10,w/2,h*.5,w*.42);r.addColorStop(0,'rgba(255,205,140,.55)');r.addColorStop(1,'rgba(255,190,120,0)');g.fillStyle=r;g.fillRect(0,0,w,h)}const d=g.createLinearGradient(0,0,0,h);d.addColorStop(0,'rgba(8,6,5,.8)');d.addColorStop(.4,'rgba(8,6,5,.12)');d.addColorStop(1,'rgba(8,6,5,.6)');g.fillStyle=d;g.fillRect(0,0,w,h)});
+ const M=t=>new THREE.MeshBasicMaterial({map:t});const w1=M(muur(1)),w2=M(muur(0));[[0,-1.35,0,w1],[0,3.4,Math.PI,w2],[-3.4,1,Math.PI/2,w2],[3.4,1,-Math.PI/2,w2]].forEach(([x,z,a,m])=>{const q=new THREE.Mesh(new THREE.PlaneGeometry(7,3),m);q.position.set(x,1.5,z);q.rotation.y=a;if(z<0)achter=q;kamer.add(q)});
+ const pl=new THREE.Mesh(new THREE.PlaneGeometry(7,7),new THREE.MeshBasicMaterial({color:0x0f0c0a}));pl.rotation.x=Math.PI/2;pl.position.y=3;kamer.add(pl);
+ const kap=new THREE.Mesh(new THREE.CylinderGeometry(.05,.2,.16,32,1,true),new THREE.MeshStandardMaterial({color:0x24463d,side:2,roughness:.4,metalness:.3}));kap.position.set(.35,2.36,-.6);const peer=new THREE.Mesh(new THREE.SphereGeometry(.045,16,12),new THREE.MeshBasicMaterial({color:0xfff0d0}));peer.position.set(.35,2.32,-.6);const snoer=new THREE.Mesh(new THREE.CylinderGeometry(.004,.004,.6),new THREE.MeshBasicMaterial({color:0x111111}));snoer.position.set(.35,2.72,-.6);kamer.add(kap,peer,snoer);
+ // de bank (bovenkant op y=0 van de groep) met een snijmat in echte centimeters
+ const hm=hout(6,['#b98a58','#c29463','#ae7f4e'],'80,42,14');const blad=new THREE.Mesh(new THREE.BoxGeometry(1.7,.06,.7),new THREE.MeshStandardMaterial({map:hm,roughness:.55,envMapIntensity:.6}));hm.center.set(.5,.5);hm.rotation=Math.PI/2;blad.position.set(0,-.03,-.75);blad.receiveShadow=true;bank.add(blad);
+ for(const x of [-.76,.76])for(const z of [-.48,-1.02]){const p=new THREE.Mesh(new THREE.BoxGeometry(.08,1.2,.08),new THREE.MeshStandardMaterial({color:0x6d4c30,roughness:.7,envMapIntensity:.4}));p.position.set(x,-.66,z);bank.add(p)}
+ const mt=doek(1024,768,(g,w,h)=>{g.fillStyle='#1f5a50';g.fillRect(0,0,w,h);const s=w/64;for(let i=0;i<=60;i++){g.fillStyle=i%5?'rgba(255,255,255,.13)':'rgba(255,240,190,.45)';g.fillRect((i+2)*s,s*2,i%5?1.2:2,h-s*4)}for(let j=0;j<=44;j++){g.fillStyle=j%5?'rgba(255,255,255,.13)':'rgba(255,240,190,.45)';g.fillRect(s*2,(j+2)*s,w-s*4,j%5?1.2:2)}g.fillStyle='rgba(255,240,190,.9)';g.font='600 14px system-ui';g.textAlign='center';for(let i=0;i<=60;i+=5)g.fillText(i,(i+2)*s,h-10)});
+ const mat=new THREE.Mesh(new THREE.BoxGeometry(.64,.003,.48),new THREE.MeshStandardMaterial({map:mt,roughness:.85,envMapIntensity:.35}));mat.position.set(0,.0015,-.72);mat.receiveShadow=true;bank.add(mat);
+ const plank=new THREE.Mesh(new THREE.BoxGeometry(1.7,.028,.2),new THREE.MeshStandardMaterial({map:hm,roughness:.6,envMapIntensity:.6}));plank.position.set(0,.5,-1.23);bank.add(plank)}
+
+/* ---------- een build inladen ---------- */
+function leesGeo(info,buf){const o={};for(const k in info){const g=info[k],b=new THREE.BufferGeometry();b.setAttribute('position',new THREE.BufferAttribute(new Uint16Array(buf,g.p,g.nv*4),4,true));b.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(buf,g.n,g.nv*4),4,true));b.setIndex(new THREE.BufferAttribute(g.big?new Uint32Array(buf,g.i,g.ni):new Uint16Array(buf,g.i,g.ni),1));
+  b.boundingBox=new THREE.Box3(V(0,0,0),V(1,1,1));b.boundingSphere=new THREE.Sphere(V(.5,.5,.5),.8661);
+  // posities staan als 0..1 in hun doos; de doos gaat in de matrix, dus de normalen corrigeren we vooraf
+  b.userData.doos=new THREE.Matrix4().makeScale(...g.size).setPosition(...g.min);const n=b.attributes.normal,f=new Float32Array(g.nv*3);for(let i=0;i<g.nv;i++)for(let j=0;j<3;j++)f[i*3+j]=n.array[i*4+j]/127*g.size[j];b.setAttribute('normal',new THREE.BufferAttribute(f,3));o[k]=b}return o}
+const METAAL=/steel|staal|brass|messing|alumin|metal|copper|koper|gold|zinc|nickel/i;
+const snij=new THREE.Plane(V(0,0,1),0),mats=new Map();
+function stof(b,mini){const k=(mini?'mini':'')+b.color+(b.material||'');if(mats.has(k))return mats.get(k);const me=METAAL.test(b.material||''),gl=/glass|glas/i.test(b.material||'')||b.opacity<1;
+ const m=new THREE.MeshStandardMaterial({color:b.color||'#b8b0a4',roughness:me?.32:.5,metalness:me?.85:.02,side:2,transparent:gl,opacity:gl?b.opacity||.45:1});
+ // binnenkanten die je door de doorsnede ziet, krijgen een egale zaagkleur: zo lijkt het vol materiaal
+ m.onBeforeCompile=s=>{s.uniforms.uZaag=zaagU;s.fragmentShader='uniform float uZaag;\n'+s.fragmentShader.replace('#include <opaque_fragment>','if(uZaag>.5&&!gl_FrontFacing)outgoingLight=mix(diffuseColor.rgb*.75,vec3(.95,.42,.16),.55);\n#include <opaque_fragment>')};mats.set(k,m);return m}
+const zaagU={value:0},ASM=new THREE.Matrix4().makeRotationX(-Math.PI/2).multiply(new THREE.Matrix4().makeScale(.001,.001,.001)),cache={};
+function maak(d,geo,mini){const box=new THREE.Box3(V(...d.box[0]),V(...d.box[1])),c=box.getCenter(V());
+ const g=new THREE.Group(),asm=new THREE.Group();asm.matrixAutoUpdate=false;asm.matrix.copy(ASM).multiply(new THREE.Matrix4().makeTranslation(-c.x,-c.y,-c.z));g.add(asm);
+ const meshes=d.bodies.map(b=>{const q=new THREE.Mesh(geo[b.geo],stof(b,mini));q.matrixAutoUpdate=false;q.userData={b,rust:new THREE.Matrix4().fromArray(b.matrix).multiply(geo[b.geo].userData.doos),uit:0};q.matrix.copy(q.userData.rust);q.castShadow=!mini;q.receiveShadow=!mini;asm.add(q);return q});
+ const s=box.getSize(V()).multiplyScalar(.001);return{g,asm,meshes,maat:V(s.x,s.z,s.y),groot:Math.max(s.x,s.y,s.z)/(d.vergroot||1)}}
+const basis=new URL('builds/',location.href);const haal=async(n,f)=>{const r=await fetch(new URL(n+'/'+f,basis));if(!r.ok)throw Error(n+'/'+f+' '+r.status);return f.endsWith('.json')?r.json():r.arrayBuffer()};
+async function data(n){return cache[n]||(cache[n]=(async()=>{const d=await haal(n,'build.json');d.naam=n;d.miniGeo=leesGeo(d.mini,await haal(n,'mini.bin'));d.J=Object.fromEntries((d.joints||[]).map(j=>[j.name,j]));return d})())}
+let namen=[],nu=null,laadt='';
+
+/* ---------- plank met miniaturen ---------- */
+const minis=[];
+function naambord(t,w=.2){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,w*.2),new THREE.MeshBasicMaterial({transparent:true,map:doek(512,102,(g,W,H)=>{g.fillStyle='rgba(28,20,14,.92)';g.beginPath();g.roundRect(2,2,W-4,H-4,18);g.fill();g.fillStyle='#f4ecdf';let s=44;do g.font=`600 ${s}px system-ui,sans-serif`;while(g.measureText(t).width>W-40&&--s>18);g.textAlign='center';g.textBaseline='middle';g.fillText(t,W/2,H/2+2)})}));return m}
+async function vulPlank(){const n=namen.length,st=Math.min(.4,1.5/n);await Promise.all(namen.map(async(k,i)=>{const d=await data(k),m=maak(d,d.miniGeo,true),s=Math.min(.17/m.groot,(st-.04)/Math.max(m.maat.x,m.maat.z));m.g.scale.setScalar(s);const x=(i-(n-1)/2)*st;m.g.position.set(x,.514+m.maat.y*s/2,-1.22);m.g.rotation.y=.5;bank.add(m.g);const b=naambord(d.kort||d.title,Math.min(.24,st-.03));b.position.set(x,.468,-1.125);bank.add(b);minis[i]={k,g:m.g,s,x,r:Math.max(.09,m.groot*s*.6)}}))}
+
+/* ---------- de build op de bank ---------- */
+let WEER=[];const ALLE=['Geheel','Doorsnede','Uiteen'],STAND=['Ware grootte','Werkbankmaat','Reuzenmaat'];let weer=0,stand=1,motor=0,uit=0;
+const pak=new THREE.Group();scene.add(pak);// het vastgenomen model: positie, draaiing en schaal
+async function kies(n,z){if(laadt===n)return;laadt=n;ui();try{const d=await data(n);if(!d.geoG)d.geoG=leesGeo(d.geo,await haal(n,'geo.bin'));if(laadt!==n)return;
+  if(nu)pak.remove(nu.g);const m=maak(d,d.geoG);nu={...m,d,q:{},w:{},hoek:{}};for(const j of d.joints||[])if(j.driver){nu.q[j.name]=0;nu.w[j.name]=0}pak.add(m.g);
+  const dr=(d.joints||[]).find(j=>j.driver),as=dr?V(...dr.axis).normalize():m.maat.y>=Math.max(m.maat.x,m.maat.z)?V(0,0,1):m.maat.x>m.maat.z?V(1,0,0):V(0,1,0);nu.as=as;
+  // uiteentrekken: onderdelen op volgorde langs de hoofdas, gelijke onderdelen schuiven samen
+  const bak={};m.meshes.forEach(q=>{const c=V(.5,.5,.5).applyMatrix4(q.userData.rust).dot(as);(bak[q.userData.b.geo+Math.round(c*2)]??={c,l:[]}).l.push(q)});const r=Object.values(bak).sort((a,b)=>a.c-b.c),stap=m.groot*1000*Math.min(.4,2.2/r.length);r.forEach((e,i)=>e.l.forEach(q=>q.userData.uit=(i-(r.length-1)/2)*stap));
+  WEER=d.bodies.some(b=>b.context)?[...ALLE,'Zonder omgeving']:ALLE;weer=0;uit=0;motor=0;richt=1;maakWeer();
+  const c0=V(...d.box[0]).add(V(...d.box[1])).multiplyScalar(.5);nu.snij=d.snij?V(...d.snij.n).normalize():Math.abs(as.z)>.8?V(0,1,0):V(0,0,1).cross(as).normalize();nu.snijP=nu.snij.clone().multiplyScalar(d.snij?d.snij.at:c0.dot(nu.snij));
+  zetNeer();klank.tok(.8);history.replaceState(null,'','#'+n)}catch(e){console.error(e);$('#s').textContent='Deze build kon niet laden. Herlaad de pagina.'}finally{if(laadt===n)laadt='';ui()}}
+const schaal=()=>stand===0?1:stand===1?.34/nu.groot:2.3/nu.groot;
+function zetNeer(){if(!nu)return;const s=schaal();pak.scale.setScalar(s);pak.rotation.set(0,nu.d.yaw||0,0);const h=nu.maat.y*s/2;if(stand===2)pak.position.set(0,h+.02,-1.5);else pak.position.set(0,bank.position.y+.004+h,-.72);bank.visible=stand!==2&&!ar;achter.position.z=stand===2?-3.4:-1.35;kijkZo();if(!xr()){orb.doel.copy(pak.position);orb.r=nu.groot*s*(stand===2?1.6:2.3)*(innerWidth<innerHeight?1.45:1)}ui()}
+const mA=new THREE.Matrix4(),mB=new THREE.Matrix4(),mC=new THREE.Matrix4();
+function waarde(j){const r=j.ratio;if(j.driver)return nu.q[j.name];if(!r)return 0;return nu.q[r.of]*r.value}
+function jmat(j){if(j._f===beeld)return j._m;j._f=beeld;j._m??=new THREE.Matrix4();const v=waarde(j),a=V(...j.axis).normalize(),o=V(...j.origin);
+ if(j.type==='slides')j._m.makeTranslation(a.x*v,a.y*v,a.z*v);else j._m.makeTranslation(o.x,o.y,o.z).multiply(mA.makeRotationAxis(a,v)).multiply(mB.makeTranslation(-o.x,-o.y,-o.z));
+ if(j.parent)j._m.premultiply(jmat(nu.d.J[j.parent]));return j._m}
+let beeld=0,richt=1;
+function beweeg(dt){beeld++;const vast=grepen.map(g=>g.draai?.drv).filter(Boolean);
+ const eerste=Object.keys(nu.q)[0];for(const n in nu.q){const j=nu.d.J[n];const mo=motor&&n===eerste;if(mo)nu.w[n]+=((j.type==='slides'?(j.max-j.min)/2||20:nu.d.motor||4)*motor*richt-nu.w[n])*Math.min(1,dt*3);if(!vast.includes(n)){nu.q[n]+=nu.w[n]*dt;if(!mo)nu.w[n]*=Math.exp(-dt/(nu.d.coast||.5));if(Math.abs(nu.w[n])<.02&&!mo)nu.w[n]=0}
+  if(j.min!=null&&j.max!=null){const q=clamp(nu.q[n],j.min,j.max);if(q!==nu.q[n]){if(Math.abs(nu.w[n])>.3)klank.tok(.5);nu.q[n]=q;if(mo)richt=-richt;nu.w[n]=0}}}
+ uit+=((weer===2?1:0)-uit)*Math.min(1,dt*6);
+ for(const q of nu.meshes){const u=q.userData;q.visible=!(weer===3&&u.b.context);const j=u.b.joint&&nu.d.J[u.b.joint];mC.makeTranslation(nu.as.x*u.uit*uit,nu.as.y*u.uit*uit,nu.as.z*u.uit*uit);if(j)mC.multiply(jmat(j));q.matrix.copy(mC).multiply(u.rust);q.matrixWorldNeedsUpdate=true}
+ pak.updateMatrixWorld(true);zaagU.value=weer===1?1:0;for(const [k,m] of mats){if(k.startsWith('mini'))continue;const w=weer===1?mijnSnij:null;if(m.clippingPlanes!==w){m.clippingPlanes=w;m.needsUpdate=true}}
+ if(weer===1){const n=nu.snij.clone().multiplyScalar(nu.kant||1).transformDirection(nu.asm.matrixWorld);snij.setFromNormalAndCoplanarPoint(n,tP.copy(nu.snijP).applyMatrix4(nu.asm.matrixWorld))}
+ klank.loop(dt)}
+const mijnSnij=[snij];
+
+/* ---------- geluid: elke tand die ingrijpt is een tikje dat uit het model zelf komt ---------- */
+const klank=(()=>{let A=null,pan,uitg,ruis,brom,bromG,suis,suisG,suisF,tikB=[],vorig={},wV=0;
+ function start(){if(A){A.resume();return}A=new(window.AudioContext||window.webkitAudioContext)();A.resume();uitg=A.createDynamicsCompressor();uitg.connect(A.destination);pan=A.createPanner();pan.panningModel='HRTF';pan.refDistance=.6;pan.rolloffFactor=.9;pan.connect(uitg);
+  for(let v=0;v<4;v++){const n=Math.floor(A.sampleRate*.06),b=A.createBuffer(1,n,A.sampleRate),d=b.getChannelData(0),f1=2100+v*170,f2=3900+v*260;for(let i=0;i<n;i++){const t=i/A.sampleRate;d[i]=(Math.random()*2-1)*Math.exp(-t*900)*.8+Math.sin(TAU*f1*t)*Math.exp(-t*190)*.4+Math.sin(TAU*f2*t)*Math.exp(-t*320)*.22}tikB.push(b)}
+  ruis=A.createBuffer(1,A.sampleRate*2,A.sampleRate);{const d=ruis.getChannelData(0);let l=0;for(let i=0;i<d.length;i++){l=l*.6+(Math.random()*2-1)*.4;d[i]=l}}
+  suis=A.createBufferSource();suis.buffer=ruis;suis.loop=true;suisF=A.createBiquadFilter();suisF.type='bandpass';suisF.Q.value=1.1;suisG=A.createGain();suisG.gain.value=0;suis.connect(suisF).connect(suisG).connect(pan);suis.start();
+  brom=A.createOscillator();brom.type='triangle';bromG=A.createGain();bromG.gain.value=0;brom.connect(bromG).connect(pan);brom.start()}
+ const hoog=()=>clamp(Math.pow(1/(pak.scale.x||1),.28),.38,1.15);// groter model, lager geluid
+ function speel(b,g,r,t=0){const s=A.createBufferSource(),v=A.createGain();s.buffer=b;s.playbackRate.value=r;v.gain.value=g;s.connect(v).connect(pan);s.start(A.currentTime+t)}
+ function tik(g=.4,t=0){if(A)speel(tikB[Math.random()*4|0],g,hoog()*(.94+Math.random()*.12),t)}
+ function tok(g=.6){if(!A)return;const t=A.currentTime,o=A.createOscillator(),v=A.createGain();o.frequency.setValueAtTime(230,t);o.frequency.exponentialRampToValueAtTime(95,t+.07);v.gain.setValueAtTime(g*.7,t);v.gain.exponentialRampToValueAtTime(.001,t+.13);o.connect(v).connect(pan);o.start(t);o.stop(t+.15);speel(tikB[0],g*.3,.45)}
+ function rinkel(g){if(!A)return;for(let i=0;i<3;i++){const t=A.currentTime+Math.random()*.06,f=3300+Math.random()*2400;for(const k of [1,1.52,2.31]){const o=A.createOscillator(),v=A.createGain();o.frequency.value=f*k*hoog();v.gain.setValueAtTime(g*.05/k,t);v.gain.exponentialRampToValueAtTime(.0004,t+.16/k);o.connect(v).connect(pan);o.start(t);o.stop(t+.2)}}}
+ function loop(dt){if(!nu)return;let teTik=0,snel=0;const S=nu.d.sound||{};
+  (S.meshes||[]).forEach((m,i)=>{const q=nu.q[m.driver]??Object.values(nu.q)[0]??0,f=Math.floor(q/TAU*m.teethPerTurn+i*.37),k=nu.d.naam+i;if(vorig[k]!==undefined&&vorig[k]!==f){const n=Math.min(3,Math.abs(f-vorig[k]));teTik+=n;for(let a=0;a<n;a++)tik((m.gain||.3)*(n>1?.6:1),a*dt/n)}vorig[k]=f});
+  if(S.click){const v=nu.q[S.click.joint]>S.click.at_mm;if(vorig.klik===nu.d.naam+!v){tik(.9);tok(.35);for(const g of grepen)if(g.draai)tril(g,.8,30)}vorig.klik=nu.d.naam+v}
+  for(const n in nu.w){const j=nu.d.J[n];snel=Math.max(snel,Math.abs(nu.w[n])/(j.type==='slides'?6:1))}
+  if(teTik)for(const g of grepen)if(g.draai)tril(g,.22,9);
+  if(!A)return;const T=A.currentTime,f=snel*(S.fastest||1),h=hoog();
+  suisF.frequency.setTargetAtTime(clamp(250+f*22,250,2600)*h,T,.05);suisG.gain.setTargetAtTime(clamp(f/160,0,1)*.34,T,.06);
+  brom.frequency.setTargetAtTime(clamp(f/TAU*3,18,190)*h+24,T,.05);bromG.gain.setTargetAtTime(S.hum?clamp(f/120,0,1)*.13:0,T,.08);
+  if(S.coins&&Math.abs(snel-wV)>1.2&&Math.random()<.35)rinkel(clamp(Math.abs(snel-wV)/6,.2,1));wV+=(snel-wV)*Math.min(1,dt*10);
+  const p=pak.position,L=A.listener,c=xr()?renderer.xr.getCamera():cam;c.matrixWorld.decompose(tP,tQ,tS);const vo=tV.set(0,0,-1).applyQuaternion(tQ),op=tU.set(0,1,0).applyQuaternion(tQ);
+  if(pan.positionX){pan.positionX.value=p.x;pan.positionY.value=p.y;pan.positionZ.value=p.z}else pan.setPosition(p.x,p.y,p.z);
+  if(L.positionX){L.positionX.value=tP.x;L.positionY.value=tP.y;L.positionZ.value=tP.z;L.forwardX.value=vo.x;L.forwardY.value=vo.y;L.forwardZ.value=vo.z;L.upX.value=op.x;L.upY.value=op.y;L.upZ.value=op.z}else{L.setPosition(tP.x,tP.y,tP.z);L.setOrientation(vo.x,vo.y,vo.z,op.x,op.y,op.z)}}
+ return{start,tik,tok,loop,get A(){return A}}})();
+const tP=V(),tQ=new THREE.Quaternion(),tS=V(),tV=V(),tU=V();
+const tril=(g,v,ms)=>{try{g.src.gamepad.hapticActuators[0].pulse(v,ms)}catch(e){}};
+
+/* ---------- naamplaatje bij het deel dat je aanwijst, bord op de bank, kaart op je pols ---------- */
+function tekst(w,h,mw){const c=document.createElement('canvas');c.width=w;c.height=h;const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;const m=new THREE.Mesh(new THREE.PlaneGeometry(mw,mw*h/w),new THREE.MeshBasicMaterial({map:t,transparent:true,side:2,toneMapped:false}));const g=c.getContext('2d');
+ m.teken=f=>{g.clearRect(0,0,w,h);g.fillStyle='rgba(28,20,14,.94)';g.beginPath();g.roundRect(3,3,w-6,h-6,26);g.fill();f(g,w,h);t.needsUpdate=true};return m}
+function breek(g,t,x,y,mw,lh,max){let r='',n=0;for(const w of t.split(' ')){if(r&&g.measureText(r+' '+w).width>mw){g.fillText(r,x,y+lh*n++);r=w;if(n>=max)return n}else r=r?r+' '+w:w}g.fillText(r,x,y+lh*n);return n+1}
+const tag=tekst(512,128,.13);tag.material.depthTest=false;tag.renderOrder=20;tag.visible=false;scene.add(tag);let tagVan=null;
+function toonTag(b,p){if(tagVan!==b){tagVan=b;tag.teken((g,w,h)=>{g.textAlign='center';g.fillStyle='#ffc27a';let s=46;do g.font=`650 ${s}px system-ui,sans-serif`;while(g.measureText(b.label||b.name).width>w-40&&--s>20);g.fillText(b.label||b.name,w/2,60);g.fillStyle='#f4ecdf';g.font='500 28px system-ui,sans-serif';g.fillText(String(b.material||'').slice(0,34),w/2,100)})}
+ tag.visible=true;tag.position.copy(p);tag.position.y+=.05;hoofd(tP);tag.lookAt(tP);tag.scale.setScalar(clamp(tag.position.distanceTo(tP)*1.5,.7,2.4))}
+const bord=tekst(640,440,.34);bord.position.set(.6,.15,-.82);bord.rotation.set(-.18,-.55,0,'YXZ');bank.add(bord);
+const cm=x=>(x*100).toLocaleString('nl-BE',{maximumFractionDigits:1});let bordT='';
+function tekenBord(){if(!nu)return;const e=nu.d.echt,s=pak.scale.x,t=[nu.d.naam,weer,stand,s.toFixed(1)].join();if(t===bordT)return;bordT=t;bord.teken((g,w)=>{g.textAlign='left';g.fillStyle='#ffc27a';let f=44;do g.font=`700 ${f}px system-ui,sans-serif`;while(g.measureText(nu.d.title).width>w-60&&--f>22);g.fillText(nu.d.title,30,66);g.fillStyle='#f4ecdf';g.font='500 27px system-ui,sans-serif';breek(g,nu.d.about||'',30,112,w-60,35,5);g.fillStyle='#c4b7a4';g.font='500 26px system-ui,sans-serif';g.fillText(`Echt: ${cm(e[0]/1000)} × ${cm(e[1]/1000)} × ${cm(e[2]/1000)} cm`,30,330);g.fillStyle='#ffc27a';g.fillText(`Nu ${s.toLocaleString('nl-BE',{maximumFractionDigits:1})}× zo groot`,30,366);g.fillStyle='#c4b7a4';g.fillText(`Weergave: ${(WEER[weer]||'').toLowerCase()}`,30,402)})}
+const kaart=tekst(512,420,.16);kaart.teken(g=>{g.fillStyle='#ffc27a';g.font='700 38px system-ui,sans-serif';g.fillText('Werkbank',30,58);g.fillStyle='#f4ecdf';g.font='500 27px system-ui,sans-serif';['Greep   vastnemen','Twee grepen   groter, kleiner','Trekker   deel draaien, kiezen','A   formaat','B   doorsnede, uiteen','Y   volgende build','X inhouden   notitie','Stick links   motor','Stick rechts   draaien, grootte'].forEach((t,i)=>g.fillText(t,30,104+i*35))});
+
+/* ---------- handen ---------- */
+let ar=false;const xr=()=>renderer.xr.isPresenting;function hoofd(o){return(xr()?renderer.xr.getCamera():cam).getWorldPosition(o)}
+const stip=new THREE.Mesh(new THREE.SphereGeometry(.004,12,8),new THREE.MeshBasicMaterial({color:0xffb35c,depthTest:false}));stip.renderOrder=19;stip.visible=false;scene.add(stip);
+var grepen=[0,1].map(i=>{const c=renderer.xr.getController(i),h=renderer.xr.getControllerGrip(i);rig.add(c,h);const b=new THREE.Mesh(new THREE.CapsuleGeometry(.015,.08,4,12),new THREE.MeshStandardMaterial({color:0x2c2622,roughness:.6}));b.rotation.x=Math.PI/2;b.position.z=.02;const n=new THREE.Mesh(new THREE.TorusGeometry(.02,.003,8,24),new THREE.MeshBasicMaterial({color:0xffb35c}));n.position.z=-.045;h.add(b,n);
+ const l=new THREE.Mesh(new THREE.CylinderGeometry(.0012,.0012,1,6),new THREE.MeshBasicMaterial({color:0xffb35c,transparent:true,opacity:.5}));l.rotation.x=-Math.PI/2;const lg=new THREE.Group();lg.add(l);l.position.z=-.5;c.add(lg);
+ const g={c,h,lg,k:{},src:null,draai:null,pakt:null,mik:null,mini:null,ray:new THREE.Raycaster(),kan:false};c.addEventListener('connected',e=>{g.src=e.data;if(e.data.handedness==='left'){kaart.position.set(.05,.05,.06);kaart.rotation.set(-1,.15,0);h.add(kaart)}});c.addEventListener('disconnected',()=>{g.src=null;los(g);laat(g)});lg.visible=false;return g});
+const muis={ray:new THREE.Raycaster(),draai:null,mik:null,mini:null,muis:true};grepen.push(muis);
+function mik(g){const R=g.ray;g.mik=null;g.mini=null;if(!nu)return;
+ if(!g.muis){g.c.updateWorldMatrix(true,false);R.ray.origin.setFromMatrixPosition(g.c.matrixWorld);R.ray.direction.set(0,0,-1).transformDirection(g.c.matrixWorld);R.ray.origin.addScaledVector(R.ray.direction,-.04)}
+ R.far=5;const t=R.intersectObjects(nu.meshes.filter(q=>q.visible),false).find(h=>weer!==1||snij.distanceToPoint(h.point)>=0);if(t)g.mik={b:t.object.userData.b,p:t.point,d:t.distance};
+ if(bank.visible)for(const m of minis){if(!m)continue;m.g.getWorldPosition(tP);const d=R.ray.origin.distanceTo(tP);if(R.ray.distanceToPoint(tP)<m.r&&(!g.mik||d<g.mik.d))g.mini=m}}
+/* draaien of schuiven: je hand (of straal) bepaalt de hoek rond de as van het aangewezen deel */
+const inv=new THREE.Matrix4(),rO=V(),rD=V();
+function keten(b){let j=nu.d.J[b.joint];if(!j)return null;if(j.driver)return{drv:j,j,f:1};if(!j.ratio)return j.parent?keten({joint:j.parent}):null;const d=nu.d.J[j.ratio.of];if(!j.parent&&Math.abs(j.ratio.value)>.02&&j.type===d.type)return{drv:d,j,f:1/j.ratio.value};return{drv:d,j:d,f:1}}
+function meet(g){const {j,dicht}=g.draai;inv.copy(nu.asm.matrixWorld).invert();const a=tV.set(...j.axis).normalize(),o=tU.set(...j.origin);
+ if(dicht)g.h.getWorldPosition(tP).applyMatrix4(inv);else{rO.copy(g.ray.ray.origin).applyMatrix4(inv);rD.copy(g.ray.ray.direction).transformDirection(inv);
+  if(j.type==='slides'){const w=rO.clone().sub(o),b=rD.dot(a),n=1-b*b;if(n<.02)return null;return(w.dot(a)-b*w.dot(rD))/n}
+  const n=rD.dot(a);if(Math.abs(n)<.12)return null;const t=(g.draai.vlak-rO.dot(a))/n;if(t<0)return null;tP.copy(rO).addScaledVector(rD,t)}
+ tP.sub(o);if(j.type==='slides')return tP.dot(a);const u=V(Math.abs(a.x)<.9?1:0,Math.abs(a.x)<.9?0:1,0).cross(a).normalize(),v=a.clone().cross(u);return Math.atan2(tP.dot(v),tP.dot(u))}
+function vat(g){if(!nu||!Object.keys(nu.q).length)return false;let m=g.mik;if(!m&&!g.muis){g.h.getWorldPosition(tP);if(tP.distanceTo(pak.position)>nu.groot*pak.scale.x*.6+.06)return false;const j=Object.values(nu.d.J).find(j=>j.driver);m={b:{joint:j.name},p:tP.clone()}}if(!m)return false;
+ const k=keten(m.b)||(()=>{const d=Object.values(nu.d.J).find(j=>j.driver);return Object.keys(nu.q).length===1&&!g.muis?{drv:d,j:d,f:1}:null})();if(!k)return false;let dicht=false;if(!g.muis)dicht=g.h.getWorldPosition(tP).distanceTo(m.p)<.1;
+ inv.copy(nu.asm.matrixWorld).invert();const a=V(...k.j.axis).normalize();g.draai={drv:k.drv.name,j:k.j,f:k.f,dicht,vlak:m.p.clone().applyMatrix4(inv).dot(a),h:null};g.draai.h=meet(g);tril(g,.4,25);return true}
+function los(g){g.draai=null}
+function draaiMee(g,dt){const D=g.draai;if(!D)return;const h=meet(g);if(h===null)return;if(D.h===null){D.h=h;return}let d=h-D.h;if(D.j.type!=='slides'){if(d>Math.PI)d-=TAU;if(d<-Math.PI)d+=TAU}D.h=h;d*=D.f;nu.q[D.drv]+=d;nu.w[D.drv]+=(d/Math.max(dt,.004)-nu.w[D.drv])*.35}
+/* vastnemen met een hand, met twee handen ook schalen */
+let greep=null,verzet=false;const H=g=>g.h.matrixWorld;
+function anker(){const l=grepen.filter(g=>g.pakt);pak.updateMatrix();if(!l.length){greep=null;return}const P=l.map(g=>V().setFromMatrixPosition(H(g)));if(l.length===1)greep={l,m:H(l[0]).clone().invert().multiply(pak.matrix)};
+ else greep={l,mid:P[0].clone().add(P[1]).multiplyScalar(.5),v:P[1].clone().sub(P[0]),p:pak.position.clone(),q:pak.quaternion.clone(),s:pak.scale.x}}
+function neem(g){g.h.getWorldPosition(tP);if(!nu||!(g.mik||tP.distanceTo(pak.position)<nu.groot*pak.scale.x*.6+.08))return false;g.pakt=true;verzet=true;anker();klank.tik(.5);tril(g,.5,30);return true}
+function laat(g){if(!g.pakt)return;g.pakt=false;anker();klank.tik(.25)}
+function volg(){if(!greep)return;if(greep.l.length===1){mA.copy(H(greep.l[0])).multiply(greep.m).decompose(pak.position,pak.quaternion,pak.scale);return}
+ const a=V().setFromMatrixPosition(H(greep.l[0])),b=V().setFromMatrixPosition(H(greep.l[1])),v=b.clone().sub(a),s=clamp(greep.s*v.length()/greep.v.length(),.04/nu.groot,4/nu.groot),q=new THREE.Quaternion().setFromUnitVectors(greep.v.clone().normalize(),v.normalize());
+ pak.scale.setScalar(s);pak.quaternion.copy(q).multiply(greep.q);pak.position.copy(greep.p).sub(greep.mid).multiplyScalar(s/greep.s).applyQuaternion(q).add(a.add(b).multiplyScalar(.5))}
+const volgende=()=>kies(namen[(namen.indexOf(nu?.d.naam)+1)%namen.length]);
+function zetWeer(i){weer=i%WEER.length;kijkZo();klank.tok(.4);ui()}
+// doorsnede en uiteen: het model draait zo dat je er schuin op kijkt, en het weggesneden stuk is altijd de kant waar jij staat
+function kijkZo(){if(!nu)return;hoofd(tP).sub(pak.position);const jij=Math.atan2(tP.x,tP.z),hoek=v=>Math.atan2(v.x,v.z),W=v=>v.clone().transformDirection(ASM);nu.kant=1;
+ if(!verzet&&stand!==2){let y=nu.d.yaw||0;if(weer===1){const n=W(nu.snij).negate();if(Math.abs(n.y)<.7)y=jij-hoek(n)+.6}else if(weer===2){const a=W(nu.as);if(Math.abs(a.y)<.7)y=jij-hoek(a)+(a.z<0?1:-1)*(Math.PI-1.05)}pak.rotation.set(0,y,0)}
+ pak.updateMatrixWorld(true);if(weer===1&&nu.snij.clone().transformDirection(nu.asm.matrixWorld).dot(tP)>0)nu.kant=-1}
+function zetStand(i){stand=(i+3)%3;verzet=false;zetNeer();klank.tok(.6)}
+function vrFrame(dt){let mot=0,wijs=null;
+ for(const g of grepen){const p=g.src?.gamepad;if(!p)continue;const k=g.k,b=i=>!!p.buttons[i]?.pressed,ax=p.axes[2]||0,ay=p.axes[3]||0,links=g.src.handedness==='left';g.h.updateWorldMatrix(true,false);
+  // om de beurt mikken: elke hand een paar keer per seconde is genoeg
+  if(!g.draai&&!g.pakt&&(beeld%6===(links?0:3)||(b(0)&&!k.t)||(b(1)&&!k.g)))mik(g);else if(g.draai&&!g.draai.dicht){g.c.updateWorldMatrix(true,false);g.ray.ray.origin.setFromMatrixPosition(g.c.matrixWorld);g.ray.ray.direction.set(0,0,-1).transformDirection(g.c.matrixWorld)}
+  if(b(0)&&!k.t){if(g.mini)kies(g.mini.k);else vat(g)}if(!b(0)&&k.t)los(g);k.t=b(0);
+  if(b(1)&&!k.g){if(!neem(g)&&g.mini)kies(g.mini.k)}if(!b(1)&&k.g)laat(g);k.g=b(1);draaiMee(g,dt);
+  if(links){notes.button(b(4),g.src);if(b(5)&&!k.y)volgende();if(Math.abs(ay)>.15)mot=-ay}
+  else{if(b(4)&&!k.x)zetStand(stand+1);if(b(5)&&!k.y)zetWeer(weer+1);if(b(3)&&!k.s){verzet=false;zetNeer()}
+   if(!g.pakt&&nu){if(stand===2){if(Math.abs(ax)>.7&&!k.d){pak.rotateOnWorldAxis(OP,-Math.sign(ax)*Math.PI/6);k.d=1}else if(Math.abs(ax)<.4)k.d=0}else if(Math.abs(ax)>.2)pak.rotateOnWorldAxis(OP,-ax*dt*2);
+    if(Math.abs(ay)>.3&&Math.abs(ay)>Math.abs(ax)){const o=pak.scale.y,s=clamp(o*Math.exp(-ay*dt*1.3),.04/nu.groot,4/nu.groot);pak.scale.setScalar(s);if(!verzet)pak.position.y+=nu.maat.y*(s-o)/2}}}
+  k.x=b(4);k.y=b(5);k.s=b(3);
+  g.lg.visible=!g.pakt&&!(g.draai&&g.draai.dicht);const raak=g.mini?1.2:g.mik?g.mik.d-.04:.5;g.lg.scale.z=Math.max(.02,raak);if(g.mik&&!g.pakt&&!g.mini)wijs=g.mik}
+ motor=mot;volg();if(wijs){stip.visible=true;stip.position.copy(wijs.p);toonTag(wijs.b,wijs.p)}else{stip.visible=false;tag.visible=false}}
+const OP=V(0,1,0);
+
+/* ---------- scherm: slepen, zoomen, delen vastnemen ---------- */
+const orb={y:.55,p:.38,r:.8,doel:V(0,1.05,-.72)},cv=$('#c'),punten=new Map();let knijp=0;
+function straal(e){muis.ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),cam)}
+cv.onpointerdown=e=>{klank.start();cv.setPointerCapture(e.pointerId);punten.set(e.pointerId,[e.clientX,e.clientY]);if(punten.size>1){los(muis);knijp=0;return}straal(e);mik(muis);if(muis.mini&&e.button===0)kies(muis.mini.k);else if(e.button===0&&muis.mik)vat(muis)};
+cv.onpointermove=e=>{const v=punten.get(e.pointerId);if(!v){if(beeld-(muis.b||0)>5){muis.b=beeld;straal(e);mik(muis);cv.style.cursor=muis.mini?'pointer':muis.mik&&keten(muis.mik.b)?'pointer':'grab';$('#wijs').textContent=muis.mini?data&&cache[muis.mini.k]?namenT[muis.mini.k]:'':muis.mik?(muis.mik.b.label||muis.mik.b.name)+(muis.mik.b.material?' · '+muis.mik.b.material:''):''}return}
+ const dx=e.clientX-v[0],dy=e.clientY-v[1];v[0]=e.clientX;v[1]=e.clientY;if(punten.size===2){const [a,b]=[...punten.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(knijp)orb.r=clamp(orb.r*knijp/d,.05,3);knijp=d;return}
+ if(muis.draai){straal(e);return}orb.y-=dx*.006;orb.p=clamp(orb.p+dy*.005,-.2,1.45)};
+cv.onpointerup=cv.onpointercancel=e=>{punten.delete(e.pointerId);knijp=0;los(muis)};cv.addEventListener('wheel',e=>{e.preventDefault();orb.r=clamp(orb.r*Math.exp(e.deltaY*.0012),.05,3)},{passive:false});
+const namenT={};function ui(){tekenBord();$('#t').textContent=nu?nu.d.title:'Werkbank';if(nu)$('#s').textContent=nu.d.about||'';for(const b of $('#bn').children)b.setAttribute('aria-pressed',b.dataset.k===(laadt||nu?.d.naam));[...$('#wn').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===weer));$('#mo').hidden=!nu||!Object.keys(nu.q).length;$('#mo').setAttribute('aria-pressed',!!motor);$('#mo').textContent=motor?'Stop':Object.values(nu?.d.J||{})[0]?.type==='slides'?'Laat bewegen':'Laat draaien';$('#mo').className=motor?'vol':'vak'}
+function maakWeer(){$('#wn').replaceChildren(...WEER.map((t,i)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{klank.start();zetWeer(i)};return b}))}
+$('#mo').onclick=()=>{klank.start();motor=motor?0:1;ui()};
+$('#nb').onclick=()=>{const p=$('#np');p.hidden=!p.hidden;$('#nb').setAttribute('aria-expanded',!p.hidden)};
+
+/* ---------- Field Notes: X inhouden (links) of N ---------- */
+const mt={n:0,t:0,fps:0};
+const notes=createFieldNotes({game:'werkbank',renderer,scene,camera:cam,getState:()=>{const w=grepen.find(g=>g.mik)?.mik,r={};if(nu)for(const n in nu.q){const j=nu.d.J[n];r[n]=j.type==='slides'?`${nu.q[n].toFixed(1)} mm`:`${Math.round(nu.q[n]/TAU*360)}°, ${(nu.w[n]/TAU*60).toFixed(0)} tpm`}
+ return{build:nu?.d.title||'',weergave:WEER[weer],formaat:STAND[stand],vergroting:+(pak.scale.x||1).toFixed(2),wijst_naar:w?(w.b.label||w.b.name):'niets',houdt_vast:grepen.some(g=>g.pakt),beweging:r,kamer:ar?'eigen kamer':'werkplaats',fps:Math.round(mt.fps),build_link:nu?.d.slug?'https://claude.ai/artifact/'+nu.d.slug:'',link:location.origin+location.pathname+'#'+(nu?.d.naam||'')}}});
+notes.mountPanel($('#fieldnotes'));
+
+/* ---------- VR en eigen kamer ---------- */
+let begin=0;
+async function naar(mode){klank.start();await notes.micOn();/* eerst de microfoon: in VR kan je die vraag niet goed beantwoorden */const kn=mode==='immersive-vr'?$('#vr'):$('#ar');try{const s=await navigator.xr.requestSession(mode,{requiredFeatures:['local-floor'],optionalFeatures:['bounded-floor']});ar=mode==='immersive-ar';renderer.xr.setFramebufferScaleFactor(1.1);await renderer.xr.setSession(s);renderer.xr.setFoveation(.6);kamer.visible=true;for(const o of kamer.children)if(o!==bank)o.visible=!ar;scene.background=ar?null:BG;motor=0;begin=12;
+  s.addEventListener('end',()=>{ar=false;for(const o of kamer.children)o.visible=true;scene.background=BG;rig.position.set(0,0,0);rig.rotation.set(0,0,0);bank.position.y=.9;for(const g of grepen){los(g);g.pakt=false}greep=null;verzet=false;stip.visible=tag.visible=false;if(stand===2)stand=1;size();zetNeer()})}catch(e){console.error(e);if(e.name==='SecurityError'){const t=kn.textContent;kn.textContent='Tik nog eens';setTimeout(()=>kn.textContent=t,4000)}}}
+for(const [m,k] of [['immersive-vr','#vr'],['immersive-ar','#ar']]){navigator.xr?.isSessionSupported?.(m).then(ok=>{if(ok)$(k).style.display='block'}).catch(()=>{});$(k).onclick=()=>naar(m)}
+function richt0(){const c=renderer.xr.getCamera();c.matrixWorld.decompose(tP,tQ,tS);tV.set(0,0,-1).applyQuaternion(tQ);const a=Math.atan2(-tV.x,-tV.z);rig.rotation.y-=a;rig.position.sub(tP.setY(0)).applyAxisAngle(OP,-a);rig.updateMatrixWorld(true);
+ // de bank past zich aan: staand hoog, vanuit de zetel lager
+ const h=c.getWorldPosition(tP).y;bank.position.y=clamp(hoofdH(c)*.57,.52,.98);verzet=false;zetNeer()}
+const hoofdH=c=>V().setFromMatrixPosition(c.matrixWorld).y;
+function size(){renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.fov=innerWidth<innerHeight?62:46;cam.updateProjectionMatrix()}addEventListener('resize',()=>xr()||size());
+
+/* ---------- elk beeld ---------- */
+let last=0;
+function stap(now){const dt=clamp((now-last)/1000,0,.05);last=now;mt.n++;mt.t+=dt;if(mt.t>1){mt.fps=mt.n/mt.t;mt.n=mt.t=0;if(xr())tekenBord()}
+ if(xr()){if(begin&&!--begin)richt0();vrFrame(dt)}else{draaiMee(muis,dt);const c=Math.cos(orb.p);cam.position.set(orb.doel.x+Math.sin(orb.y)*c*orb.r,orb.doel.y+Math.sin(orb.p)*orb.r,orb.doel.z+Math.cos(orb.y)*c*orb.r);cam.lookAt(orb.doel)}
+ if(nu)beweeg(dt);else beeld++;for(const m of minis)if(m){const w=grepen.some(g=>g.mini===m);m.g.scale.setScalar(m.g.scale.x+(m.s*(w?1.18:1)-m.g.scale.x)*Math.min(1,dt*10))}
+ lamp.target.position.copy(pak.position);notes.frame(dt);renderer.render(scene,cam)}
+bank.position.y=.9;size();
+if(!new URLSearchParams(location.search).has('still'))renderer.setAnimationLoop(stap);
+window.__wb={stap,kies,zetWeer,zetStand,orb,pak,grepen,cam,rig,bank,renderer,scene,notes,klank,mik,vat,los,neem,laat,anker,volg,vrFrame,get nu(){return nu},set motor(v){motor=v},get beeld(){return beeld}};
+try{namen=await(await fetch(new URL('index.json',basis),{cache:'no-cache'})).json();await vulPlank();for(const n of namen){{const d=await cache[n];namenT[n]=d.kort||d.title};const b=document.createElement('button');b.textContent=namenT[n];b.dataset.k=n;b.onclick=()=>{klank.start();kies(n)};$('#bn').append(b)}
+ const h=decodeURIComponent(location.hash.slice(1));await kies(namen.includes(h)?h:namen[0])}catch(e){console.error(e);$('#s').textContent='De builds konden niet laden. Controleer je verbinding en herlaad de pagina.'}
+window.__wb.klaar=true;
+</script></body></html>

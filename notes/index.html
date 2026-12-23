@@ -96,7 +96,7 @@ listen();
 
 /* ---------- the list ---------- */
 const urls=new Map();const url=(id,k,b)=>{const key=id+k;if(!urls.has(key))urls.set(key,URL.createObjectURL(b));return urls.get(key)};
-const NAMES={aerostat:'AEROSTAT','live-wire':'LIVE WIRE',driftwood:'DRIFTWOOD','chitin-watch':'CHITIN WATCH','knock-on':'KNOCK-ON',sfeer:'SFEER'};
+const NAMES={aerostat:'AEROSTAT','live-wire':'LIVE WIRE',driftwood:'DRIFTWOOD','chitin-watch':'CHITIN WATCH','knock-on':'KNOCK-ON',sfeer:'SFEER',werkbank:'WERKBANK'};
 const gname=g=>NAMES[g]||String(g).toUpperCase();
 const when=t=>new Date(t).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 function flat(o,pre='',out=[]){for(const k in o){const v=o[k];if(v&&typeof v==='object'&&!Array.isArray(v))flat(v,pre+k+'.',out);else out.push([pre+k,Array.isArray(v)?v.join(', '):v])}return out}
