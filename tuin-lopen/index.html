@@ -18,13 +18,13 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button
 #bron{position:fixed;right:20px;bottom:2px;font-size:10px;color:var(--ink);opacity:.55;text-decoration:none}
 @media(max-width:720px){#kop p{font-size:13px}#kop{padding:10px 13px}}@media(max-height:460px){#kop p{display:none}}
 </style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head><body>
 <canvas id="c" aria-label="Huis en tuin in 3D"></canvas>
 <div id="kop" class="glas"><h1 id="t"></h1><p id="s"></p><p id="uitleg"></p><p><a href="../tuin/">Naar de 360°-beelden</a></p></div>
 <div id="r"><button id="vr">Bekijk in VR</button><button id="nb" class="glas" aria-expanded="false" aria-controls="np">Notities</button></div>
 <div id="np" class="glas" hidden><div id="fieldnotes"></div><button id="praat">Houd ingedrukt en spreek in</button></div>
-<div id="onder"><div id="tn" class="glas rij" role="group" aria-label="Terras"></div><div id="pn" class="glas rij" role="group" aria-label="Plek"></div></div>
+<div id="onder"><div id="pn" class="glas rij" role="group" aria-label="Plek"></div></div>
 <a id="bron" href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Auto's: bewerkt van Car Concept, CC BY 4.0</a>
 <div id="laad"><span id="lt">De tuin wordt geladen</span><i></i></div>
 <script type="module">
@@ -32,7 +32,7 @@ import * as THREE from 'three';
 import {createFieldNotes} from '../shared/fieldnotes.js';
 const $=q=>document.querySelector(q),D2R=Math.PI/180,Q=new URLSearchParams(location.search);
 // maten in meter, zelfde assen als het ontwerp: x langs de straat, y van straat naar achtertuin, z omhoog
-const T={breed:{n:'Breed',m:'9,75 × 3,05 m',d:'Tot aan de hoek van het huis, met 45 cm planten tegen de keerwand.'},diep:{n:'Diep',m:'8,50 × 3,50 m',d:'Volle diepte, stopt 1,25 m voor de hoek.'},hoek:{n:'L-vorm',m:'3,50 m diep aan de tafel, 2,21 m naar de hoek',d:'3,50 m diep aan de tafel, 2,21 m diep naar de hoek.'}},TK=Object.keys(T);
+const T={breed:{n:'Breed',m:'9,75 × 3,05 m'}},TK=['breed'];
 const P={tafel:{n:'Tafel',x:11.5,y:20.9,a:166},gazon:{n:'Gazon',x:8.6,y:26.4,a:-84},ligstoel:{n:'Avondzonhoek',x:13.9,y:26.9,a:-138},keuken:{n:'Keuken',x:6.35,y:16.8,a:88},living:{n:'Living',x:11.2,y:15.3,a:98},zetel:{n:'Zetel',x:11.2,y:12.6,a:90,zit:1.18},zijgevel:{n:'Warmtepomp',x:2.42,y:21.9,a:-88},carport:{n:'Carport',x:2.74,y:10.45,a:99},oprit:{n:'Oprit',x:3.15,y:-.9,a:93},straat:{n:'Straat',x:9.2,y:-1.4,a:97},voordeur:{n:'Voordeur',x:12.9,y:6.6,a:128},zij:{n:'Zijstrook',x:16.0,y:17.2,a:98}},PK=Object.keys(P);
 const v3=(x,y,z)=>new THREE.Vector3(x,z,-y);
 const renderer=new THREE.WebGLRenderer({canvas:$('#c'),antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local-floor');
@@ -101,7 +101,7 @@ function vrij(x,y,r=.2){ // kan je hier staan?
  if(Math.hypot(x-15.2,y-3.4)<.55)return false;
  r=Math.min(r,.14);if(in_(2.66,3.3,15.05,16.88)||AUTO.some(a=>in_(...a)))return false;
  r=.12;for(let k=0;k<i.seg.length;k++){const [a,b,c]=i.seg[k];if(in_(a-.1,b+.1,c,c+.1))return false;if(b<13&&in_(b-.1,b,c,23.12))return false}
- return !(in_(i.WL,i.XL,i.YL,26.6)||in_(13.05,13.15,i.YR,26.6))}
+ return !(in_(i.WL,i.XL,i.YL,24.55)||in_(13.05,13.15,i.YR,24.55))}
 /* ---------- gras: sprieten die met je meeschuiven, buiten het gazon verdwijnen ze ---------- */
 const sprieten=(()=>{const W=1024,H=128,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d',{willReadFrequently:true});let z=5;const R=()=>(z=(z*1664525+1013904223)>>>0)/4294967296;
  for(let i=0;i<125;i++){const x=R()*W,h=H*(.35+.62*R()*Math.sqrt(i/125)),w=6+R()*6,l=(R()-.5)*46,b=120+R()*110,ge=R()*.3;for(const o of [-W,0,W]){const v=g.createLinearGradient(0,H,0,H-h),k=f=>`rgb(${b*f*(.92+ge)|0},${b*f|0},${b*f*(.9-ge*.5)|0})`;v.addColorStop(0,k(.42));v.addColorStop(.5,k(.8));v.addColorStop(1,k(1.2));g.fillStyle=v;g.beginPath();g.moveTo(x+o-w/2,H);g.quadraticCurveTo(x+o-w/2+l*.2,H-h*.5,x+o+l,H-h);g.quadraticCurveTo(x+o+w/2+l*.2,H-h*.5,x+o+w/2,H);g.fill()}}
@@ -148,26 +148,39 @@ const naar=p=>ga(P[p].x,P[p].y,P[p].a,p);
 const DICHT={}; // wat achter het huis verscholen zit, wordt niet getekend
 function oog(x,y,direct){if(DICHT.groen){const bi=binnen(x,y),f=(tx,ty)=>x+(tx-x)*(y-19.62)/(y-ty),a=y>19.7&&x>3.3&&f(.3,14.85)>3.7;DICHT.autos.visible=!(bi||a);DICHT.groen.visible=!(a&&x<14.2&&f(17.2,3)<13.8&&f(3.4,1)>3.7)}
  const b=binnen(x,y)?1:0;uIn.value=b;const f=direct?1:.06;uBi.value+=((b?BE:2)/8-uBi.value)*f;uBu.value+=((b?1.25:1)-uBu.value)*f;uMix.value=1-Math.min(1,Math.max(0,(y-10)/5))}
-async function wissel(t){if(bezig||(t===ter&&nu))return;bezig=true;const k=await terras(t);if(nu)await fade(0,130);if(nu)nu.G.visible=false;nu=k;ter=t;k.G.visible=true;U.gr.value=k.gr;U.gl.value=k.gl;kaart();ui();if(hoofd().lengthSq()>0&&klaarVoor)rig.position.y=hoogte(U.kop.value.x,U.kop.value.y);if(klaarVoor)await fade(1,200);bezig=false}
-const volgT=()=>wissel(TK[(TK.indexOf(ter)+1)%3]),volgP=()=>naar(PK[(PK.indexOf(plek)+1)%PK.length]);let klaarVoor=false;
-function ui(){$('#t').textContent=`Terras ${ter==='hoek'?'L-vorm':T[ter].n.toLowerCase()} · ${ter==='hoek'?'3,50 en 2,21 m diep':T[ter].m}`;$('#s').textContent=`${T[ter].d} ${String(info.ter[ter].m2).replace('.',',')} m². Zaterdag in april, 16 u.`;for(const b of $('#tn').children)b.setAttribute('aria-pressed',b.dataset.k===ter);for(const b of $('#pn').children){const n=b.dataset.k===plek;b.setAttribute('aria-pressed',n);if(n){const p=$('#pn');p.scrollLeft=b.offsetLeft-p.offsetLeft-(p.clientWidth-b.offsetWidth)/2}}history.replaceState(null,'',location.search+`#${plek}-${ter}`)}
-for(const k of TK){const b=document.createElement('button');b.dataset.k=k;b.textContent=T[k].n;b.onclick=()=>wissel(k);$('#tn').append(b)}
+async function wissel(t){if(bezig||(t===ter&&nu))return;bezig=true;const k=await terras(t);if(nu)await fade(0,130);if(nu)nu.G.visible=false;nu=k;ter=t;k.G.visible=true;U.gr.value=k.gr;U.gl.value=k.gl;ui();if(hoofd().lengthSq()>0&&klaarVoor)rig.position.y=hoogte(U.kop.value.x,U.kop.value.y);if(klaarVoor)await fade(1,200);bezig=false}
+const volgP=(d=1)=>naar(PK[(Math.max(PK.indexOf(plek),d<0?0:-1)+d+PK.length)%PK.length]);let klaarVoor=false;
+function ui(){$('#t').textContent=`Terras ${T[ter].m}`;$('#s').textContent=`${String(info.ter[ter].m2).replace('.',',')} m², met 45 cm planten tegen de keerwand. Zaterdag in april, 16 u.`;for(const b of $('#pn').children){const n=b.dataset.k===plek;b.setAttribute('aria-pressed',n);if(n){const p=$('#pn');p.scrollLeft=b.offsetLeft-p.offsetLeft-(p.clientWidth-b.offsetWidth)/2}}history.replaceState(null,'',location.search+`#${plek}`)}
 for(const k of PK){const b=document.createElement('button');b.dataset.k=k;b.textContent=P[k].n;b.onclick=()=>naar(k);$('#pn').append(b)}
-$('#uitleg').textContent=matchMedia('(pointer:coarse)').matches?'Sleep om te kijken, tik op de grond om ernaartoe te gaan.':'Sleep om te kijken, wandel met de pijltjes of WASD, klik op de grond om ernaartoe te gaan. T wisselt van terras.';
+$('#uitleg').textContent=matchMedia('(pointer:coarse)').matches?'Sleep om te kijken, tik op de grond om ernaartoe te gaan.':'Sleep om te kijken, wandel met de pijltjes of WASD, klik op de grond om ernaartoe te gaan.';
 /* ---------- muis, toetsen, aanraken ---------- */
 const cv=$('#c'),pts=new Map(),toets=new Set();let bew=0;const rc=new THREE.Raycaster();
 cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);bew=0;cv.classList.add('sleep')};
 cv.onpointermove=e=>{if(!pts.has(e.pointerId))return;const [x,y]=pts.get(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);const k=cam.fov*D2R/innerHeight,dx=e.clientX-x,dy=e.clientY-y;bew+=Math.abs(dx)+Math.abs(dy);look.yaw+=dx*k;look.pitch=Math.max(-1.4,Math.min(1.4,look.pitch+dy*k))};
 cv.onpointerup=cv.onpointercancel=e=>{pts.delete(e.pointerId);cv.classList.remove('sleep');if(e.type==='pointerup'&&bew<6&&!xr()){rc.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),cam);const r=rc.ray,s=r.origin.clone(),d=r.direction;for(let i=0;i<400;i++){s.addScaledVector(d,.05);if(s.y<hoogte(s.x,-s.z)){vrij(s.x,-s.z)&&ga(s.x,-s.z);break}}}};
-addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||/INPUT|TEXTAREA/.test(e.target.tagName))return;const k=e.key.toLowerCase();if(k==='t')volgT();else if(+k>=1&&+k<=9)naar(PK[k-1]);else toets.add(k)});addEventListener('keyup',e=>toets.delete(e.key.toLowerCase()));addEventListener('blur',()=>toets.clear());
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||/INPUT|TEXTAREA/.test(e.target.tagName))return;const k=e.key.toLowerCase();if(+k>=1&&+k<=9)naar(PK[k-1]);else toets.add(k)});addEventListener('keyup',e=>toets.delete(e.key.toLowerCase()));addEventListener('blur',()=>toets.clear());
 function size(){renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<.8?85:72;cam.updateProjectionMatrix()}addEventListener('resize',()=>{if(!xr())size()});size();
 /* ---------- VR: echte stappen, verspringen met trekker of stick, draaien in stapjes ---------- */
 const basis=(kl,o)=>new THREE.MeshBasicMaterial({color:kl,...o});
 const ring=new THREE.Group();ring.add(new THREE.Mesh(new THREE.RingGeometry(.2,.27,40),basis(0xffc27a,{transparent:true,opacity:.95,side:2,depthTest:false})),new THREE.Mesh(new THREE.CircleGeometry(.2,32),basis(0xffc27a,{transparent:true,opacity:.25,side:2,depthTest:false})));ring.children.forEach(o=>{o.rotation.x=-Math.PI/2;o.renderOrder=8});ring.visible=false;scene.add(ring);
 const NB=30,boog=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(new Float32Array(NB*3),3)),new THREE.LineBasicMaterial({color:0xffc27a,depthTest:false,transparent:true}));boog.frustumCulled=false;boog.renderOrder=8;boog.visible=false;scene.add(boog);
-const kc=document.createElement('canvas');kc.width=512;kc.height=320;const kt=new THREE.CanvasTexture(kc);kt.colorSpace=THREE.SRGBColorSpace;const plaat=new THREE.Mesh(new THREE.PlaneGeometry(.16,.1),new THREE.MeshBasicMaterial({map:kt,transparent:true,side:2}));
-function kaart(){const g=kc.getContext('2d');g.clearRect(0,0,512,320);g.fillStyle='rgba(16,20,18,.92)';g.beginPath();g.roundRect(4,4,504,312,28);g.fill();g.fillStyle='#ffc27a';g.font='700 42px system-ui,sans-serif';g.fillText('Terras '+(ter==='hoek'?'L-vorm':T[ter].n.toLowerCase()),30,62);g.fillStyle='#f3f1ea';g.font='500 28px system-ui,sans-serif';g.fillText((ter==='hoek'?'3,50 en 2,21 m diep':T[ter].m)+' · '+String(info.ter[ter].m2).replace('.',',')+' m²',30,104);g.fillStyle='#c3c4bd';g.font='500 27px system-ui,sans-serif';['B of Y   ander terras','X inhouden   notitie','Trekker of stick   verspringen','Stick opzij   draaien','A   volgende plek'].forEach((s,i)=>g.fillText(s,30,154+i*34));kt.needsUpdate=true}
-const hand=[0,1].map(i=>{const c=renderer.xr.getController(i);const l=new THREE.Mesh(new THREE.CapsuleGeometry(.014,.07,4,10),basis(0x2b2f2d));l.rotation.x=Math.PI/2;l.position.z=.03;c.add(l);c.visible=false;rig.add(c);c.addEventListener('connected',e=>{c.userData.src=e.data;c.visible=true;if(e.data.handedness==='left'){plaat.position.set(.03,.07,.02);plaat.rotation.set(-.9,0,0);c.add(plaat)}});c.addEventListener('disconnected',()=>{c.userData.src=null;c.visible=false});c.userData.k={};return c});
+const hand=[0,1].map(i=>{const c=renderer.xr.getController(i),g=renderer.xr.getControllerGrip(i),l=new THREE.Mesh(new THREE.CapsuleGeometry(.014,.07,4,10),basis(0x2b2f2d));l.rotation.x=Math.PI/2;l.position.z=.03;c.add(l);c.visible=false;rig.add(c,g);c.userData={k:{},g,l};
+ c.addEventListener('connected',e=>{c.userData.src=e.data;c.visible=true});c.addEventListener('disconnected',()=>{const u=c.userData;u.src=null;c.visible=false;u.et?.removeFromParent();u.et=null;l.visible=true});return c});
+// het echte model van je controller, met bewegende knoppen, en naast elke knop wat hij doet
+scene.add(new THREE.HemisphereLight(0xffffff,0xb9b3a6,1.9));{const z=new THREE.DirectionalLight(0xffffff,1.3);z.position.set(.7,.7,-.2);scene.add(z)}
+import('three/addons/webxr/XRControllerModelFactory.js').then(({XRControllerModelFactory:F})=>{const f=new F();for(const c of hand){const m=f.createControllerModel(c.userData.g);c.userData.g.add(m);c.userData.model=m}}).catch(e=>console.warn('controllermodel',e));
+let uitleg=true;
+const WAT={right:[['xr-standard-trigger','Trekker','verspringen'],['xr-standard-thumbstick','Stick','vooruit: verspringen, opzij: draaien'],['b-button','B','vorige plek'],['a-button','A','volgende plek']],left:[['xr-standard-trigger','Trekker','verspringen'],['xr-standard-thumbstick','Stick','vooruit: verspringen, opzij: draaien'],['y-button','Y','uitleg aan of uit'],['x-button','X','inhouden: spreek een notitie in']]};
+function etiket(k,t){const c=document.createElement('canvas'),g=c.getContext('2d'),F1='700 40px system-ui,sans-serif',F2='500 36px system-ui,sans-serif';g.font=F1;const a=g.measureText(k).width;g.font=F2;const b=g.measureText(t).width;c.width=Math.ceil(a+b+74);c.height=68;g.fillStyle='rgba(16,20,18,.92)';g.beginPath();g.roundRect(0,0,c.width,68,20);g.fill();g.fillStyle='#ffc27a';g.beginPath();g.roundRect(6,6,a+28,56,15);g.fill();g.textBaseline='middle';g.fillStyle='#161a18';g.font=F1;g.fillText(k,20,36);g.fillStyle='#f3f1ea';g.font=F2;g.fillText(t,a+48,36);
+ const x=new THREE.CanvasTexture(c);x.colorSpace=THREE.SRGBColorSpace;const s=new THREE.Sprite(new THREE.SpriteMaterial({map:x,depthTest:false,transparent:true}));s.scale.set(c.width*.00025,.017,1);s.renderOrder=10;return s}
+function etiketten(mikt){for(const c of hand){const u=c.userData,mc=u.model?.motionController;if(!u.src)continue;
+ if(mc&&!u.et){if(u.model.children.length===0)continue; // model nog onderweg
+  u.l.visible=false;const G=new THREE.Group(),zij=u.src.handedness==='left'?-1:1;let rij=0;u.g.updateWorldMatrix(true,true);
+  for(const [id,k,t] of WAT[u.src.handedness]||[]){const o=mc.components[id],kn=o&&(u.g.getObjectByName(Object.values(o.visualResponses).map(v=>v.valueNodeName).find(v=>v&&u.g.getObjectByName(v))||'')||u.g.getObjectByName(o.rootNodeName));if(!kn)continue;
+   const bx=new THREE.Box3().setFromObject(kn),p=u.g.worldToLocal(bx.isEmpty()?kn.getWorldPosition(new THREE.Vector3()):bx.getCenter(new THREE.Vector3())),s=etiket(k,t),e=new THREE.Vector3(zij*.05,.03,-.085+rij++*.032);s.center.set(zij>0?0:1,.5);s.position.copy(e);
+   const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints([p,e]),new THREE.LineBasicMaterial({color:0xffc27a,depthTest:false,transparent:true,opacity:.8}));l.renderOrder=9;G.add(l,s)}
+  u.g.add(G);u.et=G}
+ if(u.et)u.et.visible=uitleg&&!mikt}}
 let doel=null;const bp=new THREE.Vector3(),bv=new THREE.Vector3(),bq=new THREE.Quaternion();
 function mik(c){const a=boog.geometry.attributes.position;c.getWorldPosition(bp);bv.set(0,0,-1).applyQuaternion(c.getWorldQuaternion(bq)).multiplyScalar(6.2);doel=null;let ok=false;for(let i=0;i<NB;i++){a.setXYZ(i,bp.x,bp.y,bp.z);if(ok)continue;for(let k=0;k<3;k++){bp.addScaledVector(bv,.014);bv.y-=9.8*.014;const x=bp.x,y=-bp.z;if(x>0&&x<17.7&&y>-2&&y<30&&bp.y<hoogte(x,y)){ok=true;bp.y=hoogte(x,y);if(vrij(x,y))doel=[x,y];break}}}a.needsUpdate=true;boog.visible=true;boog.material.color.set(doel?0xffc27a:0xb0564a);ring.visible=!!doel;if(doel)ring.position.set(doel[0],hoogte(...doel)+.02,-doel[1])}
 function draai(s){const p=hoofd().clone(),a=s*30*D2R;rig.position.sub(p).applyAxisAngle(OP,a).add(p);rig.rotation.y+=a}
@@ -176,7 +189,7 @@ let sessie0=0;
 $('#vr').onclick=async()=>{await notes.micOn();/* eerst de microfoon: in VR kan je die vraag niet goed beantwoorden */try{const s=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor'],optionalFeatures:['bounded-floor']}).catch(e=>{if(e.name==='SecurityError')$('#vr').textContent='Tik nog eens voor VR';throw e});$('#vr').textContent='Bekijk in VR';renderer.xr.setFramebufferScaleFactor(1);await renderer.xr.setSession(s);renderer.xr.setFoveation(.7);sessie0=12;s.addEventListener('end',()=>{rig.rotation.y=0;const [x,y]=U.kop.value.toArray();size();zet(x,y);boog.visible=ring.visible=false})}catch(e){console.error(e)}};
 /* ---------- Field Notes: X inhouden (links) of N ---------- */
 const meet={n:0,t:0,fps:0,traag:0,trap:0};
-const notes=createFieldNotes({game:'tuin-lopen',renderer,scene,camera:cam,getState:()=>{const p=hoofd();blik();return{terras:`${T[ter].n}, ${T[ter].m}`,plek_m:[+p.x.toFixed(1),+(-p.z).toFixed(1)],kijkrichting_graden:Math.round(Math.atan2(-kopRi.z,kopRi.x)/D2R),kijkt_naar:kijkt(p,kopRi),moment:'lente-bbq',fps:Math.round(meet.fps),link:location.origin+location.pathname+`#${plek}-${ter}`}},prepSnap:()=>{U.lin.value=1;return()=>{U.lin.value=0}}});
+const notes=createFieldNotes({game:'tuin-lopen',renderer,scene,camera:cam,getState:()=>{const p=hoofd();blik();return{terras:`${T[ter].n}, ${T[ter].m}`,plek_m:[+p.x.toFixed(1),+(-p.z).toFixed(1)],kijkrichting_graden:Math.round(Math.atan2(-kopRi.z,kopRi.x)/D2R),kijkt_naar:kijkt(p,kopRi),moment:'lente-bbq',fps:Math.round(meet.fps),link:location.origin+location.pathname+`#${plek}`}},prepSnap:()=>{U.lin.value=1;return()=>{U.lin.value=0}}});
 function kijkt(p,d){ // wat ligt er in het midden van je blik
  let best='',hoek=.45;const L={tafel:[8.6,21.15],'bbq':nu.i.bbq,trailer:[1.2,20.2],warmtepomp:[2.85,18.1],vuilbakken:[2.93,15.95],carport:[1.65,13.1],'Tesla en laadpunt':[1.6,6.5],voordeur:[9.75,9.75],voorgevel:[6.5,8],voortuin:[14.8,3.4],straat:[9,-5],leibomen:[p.x,29.35],ligstoelen:[15.8,27.5],'zijstrook rechts':[16,14],'houten schutting':[0,p.z*-1],achtergevel:[8.8,19.6],keerwand:[8.8,nu.i.YR]};if(binnen(p.x,-p.z))Object.assign(L,{kookeiland:[6.35,17.6],eettafel:[11,17.4],zetel:[11.2,12.4],'keukenraam':[5.8,19.4],'groot raam':[11,19.4]});const achter=['tafel','bbq','leibomen','ligstoelen','achtergevel','keerwand'],voor=['vuilbakken','carport','Tesla en laadpunt','voordeur','voorgevel','voortuin','straat'],py=-p.z,weg=binnen(p.x,py)?[...voor,'warmtepomp','trailer','achtergevel']:py>19.7?(p.x<3.4?['voordeur','voorgevel','voortuin','straat']:[...voor,'warmtepomp']):py<10.3?[...achter,'zijstrook rechts']:[];weg.forEach(k=>delete L[k]);const a=Math.atan2(-d.z,d.x);for(const k in L){let v=Math.abs(Math.atan2(L[k][1]+p.z,L[k][0]-p.x)-a);v=Math.min(v,6.2832-v);if(v<hoek){hoek=v;best=k}}return best}
 notes.mountPanel($('#fieldnotes'));
@@ -191,10 +204,10 @@ function frame(now){
   if(sessie0&&!--sessie0){const p=P[plek]||P.tafel;zet(U.kop.value.x,U.kop.value.y,klaarVoor?look.yaw/D2R:p.a)}
   let mikt=null;
   for(const c of hand){const s=c.userData.src,g=s?.gamepad;if(!g)continue;const k=c.userData.k,b=i=>!!g.buttons[i]?.pressed,ax=g.axes[2]??0,ay=g.axes[3]??0,links=s.handedness==='left';
-   if(links)notes.button(b(4),s);else if(b(4)&&!k.a)volgP();if(b(5)&&!k.b)volgT();k.a=b(4);k.b=b(5);
+   if(links)notes.button(b(4),s);else if(b(4)&&!k.a)volgP();if(b(5)&&!k.b){if(links)uitleg=!uitleg;else volgP(-1)}k.a=b(4);k.b=b(5);
    if(Math.abs(ax)>.7&&Math.abs(ay)<.6){if(!k.d){draai(ax>0?-1:1);k.d=1}}else if(Math.abs(ax)<.4)k.d=0;
    const m=b(0)||(k.m?ay<-.3:ay<-.7);if(m)mikt=c;else if(k.m&&doel){const [x,y]=doel;plek='';ga(x,y)}k.m=m}
-  if(mikt)mik(mikt);else boog.visible=ring.visible=false;
+  etiketten(!!mikt);if(mikt)mik(mikt);else boog.visible=ring.visible=false;
   const p=hoofd();U.kop.value.set(p.x,-p.z);const z=hoogte(p.x,-p.z);if(!bezig&&!sessie0)rig.position.y+=(z-rig.position.y)*Math.min(1,dt*7);
  }else{
   let f=0,z=0;const T_=(...a)=>a.some(k=>toets.has(k));if(T_('w','z','arrowup'))f=1;if(T_('s','arrowdown'))f=-1;if(T_('arrowleft'))look.yaw+=dt*1.6;if(T_('arrowright'))look.yaw-=dt*1.6;if(T_('q','a'))z=-1;if(T_('d'))z=1;
@@ -211,7 +224,6 @@ renderer.setAnimationLoop(frame);
 try{
  const h0=location.hash.slice(1).split('-')[0];if(P[h0])plek=h0;
  await Promise.all([begin(),wissel(ter)]);zet(P[plek].x,P[plek].y,P[plek].a);klaarVoor=true;ui();$('#laad').classList.add('weg');await fade(1,500);
- for(const t of TK)if(info.ter[t])await terras(t); // de andere terrassen alvast klaarzetten: wisselen gaat dan meteen
-}catch(e){console.error(e);$('#lt').textContent='De tuin kon niet laden. Controleer je verbinding en herlaad de pagina.'}
+ }catch(e){console.error(e);$('#lt').textContent='De tuin kon niet laden. Controleer je verbinding en herlaad de pagina.'}
 window.__tl={wissel,naar,ga,U,look,rig,cam,notes,renderer,meet,hoogte,vrij,get ter(){return ter},get plek(){return plek},get bezig(){return bezig}};
 </script></body></html>
