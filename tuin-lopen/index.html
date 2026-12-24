@@ -39,7 +39,7 @@ const renderer=new THREE.WebGLRenderer({canvas:$('#c'),antialias:true,powerPrefe
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(72,1,.05,3000),rig=new THREE.Group();rig.add(cam);scene.add(rig);
 /* ---------- laden ---------- */
 let klaar=0,totaal=1;const stap=()=>{klaar++;$('#laad').style.setProperty('--f',Math.min(1,klaar/totaal))};
-const D='data/',haal=async f=>{const r=await fetch(D+f+'?v=8');if(!r.ok)throw new Error(f);return r};
+const D='data/',haal=async f=>{const r=await fetch(D+f+'?v=9');if(!r.ok)throw new Error(f);return r};
 const gz=async f=>new Response((await haal(f)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 async function beeld(f,{flip=false,srgb=false,mip=false,rep=false}={}){const im=await createImageBitmap(await (await haal(f)).blob(),{imageOrientation:flip?'flipY':'none',colorSpaceConversion:'none',premultiplyAlpha:'none'});const t=new THREE.Texture(im);t.flipY=false;t.colorSpace=srgb?THREE.SRGBColorSpace:THREE.NoColorSpace;t.generateMipmaps=mip;t.magFilter=THREE.LinearFilter;t.minFilter=mip?THREE.LinearMipmapLinearFilter:THREE.LinearFilter;t.wrapS=t.wrapT=rep?THREE.RepeatWrapping:THREE.ClampToEdgeWrapping;if(mip)t.anisotropy=4;t.needsUpdate=true;return t}
 const info=await (await haal('info.json')).json();
