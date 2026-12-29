@@ -1,0 +1,208 @@
+{
+ "title": "Planetaire tandwielkast met zwengel",
+ "slug": "2e181598-296f-4348-ac20-c3b58507bf60",
+ "version": "1798007933-dd37",
+ "about": "Een geprinte planetaire tandwielkast: draai vijf slagen aan de zwengel en de wijzer gaat precies één keer rond.",
+ "bodies": {
+  "foot": {
+   "label": "Voet"
+  },
+  "housing": {
+   "label": "Kast met ringwiel (64 tanden)"
+  },
+  "sun": {
+   "label": "Zonnewiel met as (16 tanden)",
+   "joint": "drive"
+  },
+  "carrier": {
+   "label": "Planeetdrager met wijzer",
+   "joint": "orbit"
+  },
+  "axle_pin": {
+   "label": "Borgpen",
+   "joint": "drive"
+  },
+  "crank": {
+   "label": "Zwengel",
+   "joint": "drive",
+   "grab": {
+    "point": [
+     40,
+     0,
+     19
+    ],
+    "note": "midden van de greep, in part-assen, mm"
+   }
+  },
+  "planets[0]": {
+   "label": "Planeetwiel 1 (24 tanden)",
+   "joint": "planet_spin_0"
+  },
+  "planets[1]": {
+   "label": "Planeetwiel 2 (24 tanden)",
+   "joint": "planet_spin_1"
+  },
+  "planets[2]": {
+   "label": "Planeetwiel 3 (24 tanden)",
+   "joint": "planet_spin_2"
+  },
+  "planets[3]": {
+   "label": "Planeetwiel 4 (24 tanden)",
+   "joint": "planet_spin_3"
+  }
+ },
+ "joints": [
+  {
+   "name": "drive",
+   "type": "turns",
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "origin": [
+    0,
+    0,
+    76
+   ],
+   "min": null,
+   "max": null,
+   "parent": null,
+   "driver": true,
+   "ratio": null
+  },
+  {
+   "name": "orbit",
+   "type": "turns",
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "origin": [
+    0,
+    0,
+    76
+   ],
+   "min": null,
+   "max": null,
+   "parent": null,
+   "driver": false,
+   "ratio": {
+    "of": "drive",
+    "value": 0.2
+   },
+   "frame": "vaste kast"
+  },
+  {
+   "name": "planet_spin_0",
+   "type": "turns",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "origin": [
+    30,
+    0,
+    76
+   ],
+   "min": null,
+   "max": null,
+   "parent": "orbit",
+   "driver": false,
+   "ratio": {
+    "of": "drive",
+    "value": 0.5333333
+   },
+   "frame": "draaiende planeetdrager (orbit), niet de vaste kast; in de vaste kast draait de planeet +0,3333 om dezelfde as"
+  },
+  {
+   "name": "planet_spin_1",
+   "type": "turns",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "origin": [
+    0,
+    0,
+    46
+   ],
+   "min": null,
+   "max": null,
+   "parent": "orbit",
+   "driver": false,
+   "ratio": {
+    "of": "drive",
+    "value": 0.5333333
+   },
+   "frame": "draaiende planeetdrager (orbit), niet de vaste kast; in de vaste kast draait de planeet +0,3333 om dezelfde as"
+  },
+  {
+   "name": "planet_spin_2",
+   "type": "turns",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "origin": [
+    -30,
+    0,
+    76
+   ],
+   "min": null,
+   "max": null,
+   "parent": "orbit",
+   "driver": false,
+   "ratio": {
+    "of": "drive",
+    "value": 0.5333333
+   },
+   "frame": "draaiende planeetdrager (orbit), niet de vaste kast; in de vaste kast draait de planeet +0,3333 om dezelfde as"
+  },
+  {
+   "name": "planet_spin_3",
+   "type": "turns",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "origin": [
+    0,
+    0,
+    106
+   ],
+   "min": null,
+   "max": null,
+   "parent": "orbit",
+   "driver": false,
+   "ratio": {
+    "of": "drive",
+    "value": 0.5333333
+   },
+   "frame": "draaiende planeetdrager (orbit), niet de vaste kast; in de vaste kast draait de planeet +0,3333 om dezelfde as"
+  }
+ ],
+ "sound": {
+  "material": "PLA op PLA, droog",
+  "teeth": {
+   "sun": 16,
+   "planet": 24,
+   "ring": 64
+  },
+  "module_mm": 1.5,
+  "clicks_per_driver_turn": 12.8,
+  "note": "Zon-planeet en planeet-ring grijpen elk 12,8 tanden per zwengelslag (relatief tegenover de drager). De vier planeten grijpen in fase, dus het klinkt als één tik en niet als vier verspreide.",
+  "click_joint": "drive"
+ },
+ "verify": [
+  "drive=30",
+  "drive=360",
+  "drive=-777",
+  "drive=1800"
+ ]
+}

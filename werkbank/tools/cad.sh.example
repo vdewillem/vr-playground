@@ -1,0 +1,3 @@
+#!/bin/sh
+f="ROOT/artifact-type/cli.mjs"
+echo "CHECKSUM_FROM_THE_TYPE_INSTRUCTIONS  $f" | sha256sum -c --quiet --strict - && exec node "$f" "$@"

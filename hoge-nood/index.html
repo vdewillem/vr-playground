@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HOGE NOOD</title>
+<style>
+html,body{margin:0;height:100%;background:#1a100a;color:#fff2dc;font:17px/1.5 system-ui,sans-serif;overflow:hidden}
+canvas{display:block}
+#start{position:fixed;inset:0;overflow:auto;background:rgba(26,16,10,.93);--acc:#ffd23f}
+#start>div{max-width:640px;margin:0 auto;padding:5vh 24px 40px}
+h1{letter-spacing:.14em;font-size:44px;line-height:1.1;margin:0 0 6px;color:#ffd23f}
+#start p{margin:8px 0;color:#e8d3b6}#start ol{padding-left:22px;margin:14px 0}#start li{margin:5px 0}
+.go{font:inherit;font-weight:700;font-size:19px;padding:13px 24px;margin:6px 10px 6px 0;border-radius:12px;border:0;background:#ffd23f;color:#2a1a08;cursor:pointer}
+.go.alt{background:transparent;color:#ffd23f;border:2px solid #ffd23f}.go:disabled{opacity:.4;cursor:default}
+#hud{position:fixed;left:14px;bottom:12px;font-size:14px;color:#ffe9c4;display:none;text-shadow:0 1px 3px #000}
+#cross{position:fixed;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#fff;opacity:.75;display:none;pointer-events:none}
+a{color:#ffd23f}
+</style></head><body>
+<div id="start"><div>
+  <h1>HOGE NOOD</h1>
+  <p>Een avond op café, door de ogen van een man. Met alle verantwoordelijkheid die daarbij hoort.</p>
+  <ol>
+    <li><b>Drink.</b> Neem een glas vast (grip of trigger), breng het naar je mond en kantel. Bier geeft meer punten, maar je mikt slechter. Water ontnuchtert. Lege glazen mag je naar de flessen gooien.</li>
+    <li><b>Zoek de wc.</b> Richt en laat de trigger los om te springen of een deur te openen. Luister goed: achter de juiste deur hoor je iets.</li>
+    <li><b>Mik.</b> Ga staan, breng een controller naar je gulp en hou de <b>grip</b> vast. Richt, en knijp dan in de <b>trigger</b>: harder knijpen is verder plassen. Niet loslaten.</li>
+    <li><b>Schud af.</b> Doorspoelen, bril omlaag en handen wassen leveren bonuspunten op.</li>
+  </ol>
+  <button id="bvr" class="go" disabled>Start in VR</button><button id="bdesk" class="go alt">Speel op desktop</button>
+  <p id="vrnote">Headset zoeken…</p>
+  <p>Speel rechtstaand. Even draaien kan met een tik op de thumbstick.</p>
+  <div id="fieldnotes"></div>
+  <p><a href="../">← VR Playground</a></p>
+</div></div>
+<div id="hud">WASD = stappen · muis = kijken en mikken · klik = nemen, gooien, openen, kiezen · spatie = plassen · muiswiel = druk · N = notitie · Esc = muis vrij</div>
+<div id="cross"></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { createFieldNotes } from '../shared/fieldnotes.js';
+const $ = id => document.getElementById(id), V3 = THREE.Vector3, PI = Math.PI;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t, R = Math.random, rnd = (a, b) => a + (b - a) * R();
+const sm = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const pick = a => a[Math.floor(R() * a.length)], UP = new V3(0, 1, 0);
+
+/* ---------- instellingen ---------- */
+const CFG = {
+  need: 0.6,         // zo vol moet de blaas zijn voor de gangdeur opengaat
+  beer: 0.28, water: 0.24, // hoeveel een glas de blaas vult
+  drain: 0.036,      // leegloop per seconde bij volle druk (1 blaas = 28 s)
+  urge: 0.004,       // stijging per seconde tijdens het zoeken
+  vMin: 1.1, vMax: 3.7, // snelheid van de straal (m/s)
+  sway: 0.045,       // hoe hard je zwalpt per eenheid dronkenschap (rad)
+};
+const LEVELS = { vlieg: 'De vlieg', voetbal: 'Voetbal', pot: 'De wc-pot', sneeuw: 'Sneeuw' };
+const EVENING = ['vlieg', 'voetbal', 'pot', 'sneeuw'];
+
+/* ---------- renderer ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFoveation(0.8);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0a1226);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.03, 80);
+const rig = new THREE.Group(); rig.add(camera); scene.add(rig); camera.position.y = 1.68;
+addEventListener('resize', () => { if (renderer.xr.isPresenting) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+{ // een klein lichtdecor voor de weerkaatsing in porselein, chroom en glas
+  const s = new THREE.Scene(), box = (c, i, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) })); m.position.set(x, y, z); s.add(m); };
+  s.background = new THREE.Color(0x8a7f76);
+  box(0xffe2b8, 9, 0, 4.5, 0, 2.2, 0.1, 1.2); box(0xffd0a0, 4, 4.8, 1.5, -2, 0.1, 2, 1); box(0xbcd4ff, 3, -4.8, 1.5, 1, 0.1, 2.4, 1.4); box(0x4a3626, 1, 0, -3, 0, 10, 0.1, 10);
+  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(s, 0.03).texture; pm.dispose();
+}
+const hemi = new THREE.HemisphereLight(0xfff0dc, 0x5a4636, 0.75); scene.add(hemi);
+const lamp = new THREE.PointLight(0xffe0b0, 5, 12, 1.4); scene.add(lamp);
+
+/* ---------- texturen ---------- */
+function tex(w, h, fn, repeat = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+const speck = (x, w, h, n, a) => { for (let i = 0; i < n; i++) { x.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,255,255'},${R() * a})`; const s = 1 + R() * 2.5; x.fillRect(R() * w, R() * h, s, s); } };
+function planks(base, dark) {
+  return tex(512, 512, (x, w, h) => {
+    for (let i = 0; i < 4; i++) {
+      const L = rnd(-7, 7); x.fillStyle = `hsl(${base[0]} ${base[1]}% ${base[2] + L}%)`; x.fillRect(i * 128, 0, 128, h);
+      for (let k = 0; k < 46; k++) { x.strokeStyle = `rgba(${R() < 0.6 ? '30,12,0' : '255,210,150'},${rnd(0.03, 0.13)})`; x.lineWidth = rnd(0.6, 2.4); const a = i * 128 + R() * 128, b = R() * 9; x.beginPath(); for (let y = 0; y <= h; y += 32) x.lineTo(clamp(a + Math.sin(y / h * PI * 2 + b) * 5, i * 128 + 1, i * 128 + 127), y); x.stroke(); }
+      x.fillStyle = dark; x.fillRect(i * 128, 0, 3, h); const j = rnd(60, 440); x.fillRect(i * 128, j, 128, 3);
+    }
+  });
+}
+function tiles(col, grout, nx, ny, brick, vary = 3) {
+  return tex(512, 512, (x, w, h) => {
+    x.fillStyle = grout; x.fillRect(0, 0, w, h); const tw = w / nx, th = h / ny;
+    for (let j = 0; j < ny; j++) for (let i = -1; i < nx; i++) {
+      const o = brick && j % 2 ? tw / 2 : 0, c = Array.isArray(col[0]) ? col[(i + j + nx * 2) % col.length] : col, X = i * tw + o, Y = j * th;
+      x.fillStyle = `hsl(${c[0]} ${c[1]}% ${c[2] + (((i + nx) * 7 + j * 13) % 5 - 2) * vary / 2}%)`; if (o || i >= 0) x.fillRect(X + 3, Y + 3, tw - 6, th - 6);
+      const g = x.createLinearGradient(X, Y, X, Y + th); g.addColorStop(0, 'rgba(255,255,255,.22)'); g.addColorStop(0.2, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,.1)'); x.fillStyle = g; x.fillRect(X + 3, Y + 3, tw - 6, th - 6);
+    } speck(x, w, h, 500, 0.05);
+  });
+}
+const T = {
+  floor: planks([26, 42, 30], 'rgba(20,8,0,.7)'), panel: planks([22, 48, 23], 'rgba(10,4,0,.8)'),
+  plaster: tex(256, 256, (x, w, h) => { x.fillStyle = '#c99a52'; x.fillRect(0, 0, w, h); speck(x, w, h, 2600, 0.05); }),
+  green: tex(256, 256, (x, w, h) => { x.fillStyle = '#3f6f5c'; x.fillRect(0, 0, w, h); x.fillStyle = 'rgba(255,240,190,.13)'; for (let i = 0; i < 4; i++) x.fillRect(i * 64, 0, 22, h); speck(x, w, h, 1500, 0.04); }),
+  ceil: tex(128, 128, (x, w, h) => { x.fillStyle = '#d8c8ac'; x.fillRect(0, 0, w, h); speck(x, w, h, 500, 0.05); }),
+  metro: tiles([45, 18, 88], '#8d8576', 4, 8, true), metroG: tiles([152, 32, 36], '#c9c4b0', 4, 8, true, 5), pink: tiles([345, 55, 78], '#fff', 6, 6, false), blue: tiles([200, 38, 74], '#eef6fa', 5, 5, false),
+  check: tiles([[40, 12, 86], [20, 10, 18]], '#6b6458', 4, 4, false), terra: tiles([16, 48, 42], '#5a4636', 4, 4, false, 8),
+  brick: tiles([12, 45, 38], '#b0a594', 4, 10, true, 9),
+  snow: tex(256, 256, (x, w, h) => { x.fillStyle = '#eef4ff'; x.fillRect(0, 0, w, h); for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${R() < 0.6 ? '150,175,215' : '255,255,255'},${R() * 0.14})`; x.beginPath(); x.arc(R() * w, R() * h, rnd(1, 9), 0, 7); x.fill(); } }),
+};
+const soft = tex(64, 64, x => { const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, '#fff'); g.addColorStop(0.72, 'rgba(255,255,255,.95)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }, false);
+const MB = {}; for (const k in T) MB[k] = new THREE.MeshBasicMaterial({ map: T[k], vertexColors: true });
+const MS = {
+  matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, envMapIntensity: 0.5 }),
+  gloss: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, envMapIntensity: 0.85, side: THREE.DoubleSide }),
+  metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 1, envMapIntensity: 1.2 }),
+  glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
+};
+
+/* ---------- bouwen: alles per materiaal samengevoegd, licht op muren en vloeren vooraf berekend ---------- */
+class Place {
+  constructor(o) { Object.assign(this, { g: new THREE.Group(), lamps: [], amb: [0.3, 0.27, 0.24], occ: [], boxes: [], tris: [], acts: [], parts: new Map(), surfs: [], rect: null, light: [0, 2.2, 0] }, o); scene.add(this.g); }
+  // vlak: hoek o, assen u en v (in meter), t = tegelmaat van de textuur
+  surf(mat, o, u, v, t = 1) { this.surfs.push({ mat, o: new V3(...o), u: new V3(...u), v: new V3(...v), t }); return this; }
+  add(kind, geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, tag) {
+    const m = new THREE.Matrix4().compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(1, 1, 1));
+    const g = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(m), n = g.attributes.position.count, c = new THREE.Color(color), a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (!this.parts.has(kind)) this.parts.set(kind, []); this.parts.get(kind).push(g);
+    if (tag) this.tris.push({ tag, p: g.attributes.position.array }); return this;
+  }
+  box(kind, color, x, y, z, w, h, d, tag, ry = 0) { // y = onderkant
+    this.add(kind, new THREE.BoxGeometry(w, h, d), color, x, y + h / 2, z, 0, ry);
+    if (tag) { this.solid(x, y, z, w, h, d, tag); this.occ.push([x - w / 2, y, z - d / 2, x + w / 2, y + h, z + d / 2]); } return this;
+  }
+  solid(x, y, z, w, h, d, tag) { this.boxes.push({ a: [x - w / 2, y, z - d / 2], b: [x + w / 2, y + h, z + d / 2], tag }); return this; }
+  shade(p, n, out) {
+    out[0] = this.amb[0]; out[1] = this.amb[1]; out[2] = this.amb[2];
+    for (const l of this.lamps) {
+      const s = l.s || 0.12; let vis = 0; const J = [[0, 0], [s, s], [-s, s], [s, -s], [-s, -s]];
+      for (const [a, b] of J) {
+        const dx = l.p[0] + a - p.x, dy = l.p[1] - p.y, dz = l.p[2] + b - p.z; let hit = false;
+        for (const o of this.occ) { // straal van punt naar lamp tegen de meubels
+          let t0 = 0.02, t1 = 0.98; const P = [p.x, p.y, p.z], D = [dx, dy, dz];
+          for (let k = 0; k < 3 && t0 <= t1; k++) { if (Math.abs(D[k]) < 1e-6) { if (P[k] < o[k] || P[k] > o[k + 3]) t1 = -1; continue; } let q = (o[k] - P[k]) / D[k], r = (o[k + 3] - P[k]) / D[k]; if (q > r) [q, r] = [r, q]; t0 = Math.max(t0, q); t1 = Math.min(t1, r); }
+          if (t0 <= t1) { hit = true; break; }
+        } if (!hit) vis += 0.2;
+      }
+      const dx = l.p[0] - p.x, dy = l.p[1] - p.y, dz = l.p[2] - p.z, d2 = dx * dx + dy * dy + dz * dz, nl = Math.max(0, (dx * n.x + dy * n.y + dz * n.z) / Math.sqrt(d2)) * 0.85 + 0.15, f = vis * nl * l.i / (1 + d2 * 0.55);
+      for (let k = 0; k < 3; k++) out[k] += l.c[k] * f;
+    }
+  }
+  build() {
+    const by = new Map();
+    for (const s of this.surfs) {
+      const U = s.u.length(), V = s.v.length(), nu = Math.max(1, Math.round(U / 0.16)), nv = Math.max(1, Math.round(V / 0.16)), n = new V3().crossVectors(s.u, s.v).normalize();
+      if (!by.has(s.mat)) by.set(s.mat, { p: [], c: [], uv: [], ix: [] }); const G = by.get(s.mat), base = G.p.length / 3, q = new V3(), o = [0, 0, 0];
+      for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+        const a = i / nu, b = j / nv; q.copy(s.o).addScaledVector(s.u, a).addScaledVector(s.v, b); this.shade(q, n, o);
+        const e = Math.min(a * U, U - a * U), f = Math.min(b * V, V - b * V), ao = (1 - 0.3 * Math.exp(-e / 0.18)) * (1 - 0.34 * Math.exp(-f / 0.18));
+        G.p.push(q.x, q.y, q.z); G.c.push(o[0] * ao, o[1] * ao, o[2] * ao); G.uv.push(a * U / s.t, b * V / s.t);
+      }
+      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const k = base + j * (nu + 1) + i; G.ix.push(k, k + 1, k + nu + 2, k, k + nu + 2, k + nu + 1); }
+    }
+    for (const [m, G] of by) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(G.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(G.c, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(G.uv, 2)); g.setIndex(G.ix); this.g.add(new THREE.Mesh(g, MB[m])); }
+    for (const [k, L] of this.parts) {
+      const g = new THREE.BufferGeometry(); for (const [a, s] of [['position', 3], ['normal', 3], ['color', 3]]) { const arr = new Float32Array(L.reduce((t, x) => t + x.attributes.position.count, 0) * s); let o = 0; for (const x of L) { arr.set(x.attributes[a].array, o); o += x.attributes[a].array.length; } g.setAttribute(a, new THREE.BufferAttribute(arr, s)); }
+      this.g.add(new THREE.Mesh(g, MS[k]));
+    } this.parts.clear(); return this;
+  }
+  mesh(geo, mat, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); this.g.add(m); return m; }
+  // zet de plek ergens neer (alleen kwartslagen) en reken botsvlakken om naar de wereld
+  put(x, z, ry) {
+    this.g.position.set(x, 0, z); this.g.rotation.y = ry; this.g.updateMatrixWorld(true); const m = this.g.matrixWorld, p = new V3(), q = new V3();
+    const wb = (a, b) => { p.set(...a).applyMatrix4(m); q.set(...b).applyMatrix4(m); return { a: [Math.min(p.x, q.x), Math.min(p.y, q.y), Math.min(p.z, q.z)], b: [Math.max(p.x, q.x), Math.max(p.y, q.y), Math.max(p.z, q.z)] }; };
+    this.wBoxes = this.boxes.map(b => ({ ...wb(b.a, b.b), tag: b.tag }));
+    this.wTris = this.tris.map(t => worldTris(t, m)); for (const a of this.acts) a.w = new V3(...a.p).applyMatrix4(m);
+    if (this.rect) { const r = wb([this.rect[0], 0, this.rect[1]], [this.rect[2], 0, this.rect[3]]); this.wRect = [r.a[0], r.a[2], r.b[0], r.b[2]]; }
+    return this;
+  }
+  world(x, y, z) { return new V3(x, y, z).applyMatrix4(this.g.matrixWorld); }
+}
+function worldTris(t, m) {
+  const src = t.p, w = new Float32Array(src.length), p = new V3(), bb = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
+  for (let i = 0; i < src.length; i += 3) { p.set(src[i], src[i + 1], src[i + 2]).applyMatrix4(m); w[i] = p.x; w[i + 1] = p.y; w[i + 2] = p.z; for (let k = 0; k < 3; k++) { bb[k] = Math.min(bb[k], w[i + k]); bb[k + 3] = Math.max(bb[k + 3], w[i + k]); } }
+  return { tag: t.tag, p: w, bb, off: false };
+}
+const lathe = (pts, seg = 24) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg);
+const cyl = (r1, r2, h, s = 16) => new THREE.CylinderGeometry(r1, r2, h, s), sph = (r, a = 16, b = 12) => new THREE.SphereGeometry(r, a, b);
+const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 10);
+// kamer in lokale maten: deur op z = 0, je stapt binnen richting -z
+function shell(P, W, D, H, mat, floorT, wt = 1, ft = 1, low) {
+  const w = W / 2, h0 = low ? 1.2 : 0;
+  P.surf(floorT, [-w, 0, 0], [W, 0, 0], [0, 0, -D], ft).surf('ceil', [-w, H, -D], [W, 0, 0], [0, 0, D], 1);
+  for (const [m, y, h] of low ? [[low, 0, h0], [mat, h0, H - h0]] : [[mat, 0, H]]) {
+    P.surf(m, [-w, y, -D], [W, 0, 0], [0, h, 0], wt).surf(m, [-w, y, 0], [0, 0, -D], [0, h, 0], wt).surf(m, [w, y, -D], [0, 0, D], [0, h, 0], wt);
+    P.surf(m, [w, y, -0.1], [-(w - 0.47), 0, 0], [0, h, 0], wt).surf(m, [-0.47, y, -0.1], [-(w - 0.47), 0, 0], [0, h, 0], wt);
+  }
+  P.surf(mat, [0.47, 2.07, -0.1], [-0.94, 0, 0], [0, H - 2.07, 0], wt);
+  P.solid(0, -0.1, -D / 2, W, 0.1, D, 'floor').solid(0, 0, -D - 0.05, W, H, 0.1, 'wall').solid(-w - 0.04, 0, -D / 2, 0.08, H, D, 'wall').solid(w + 0.04, 0, -D / 2, 0.08, H, D, 'wall').solid(0, H, -D / 2, W, 0.1, D, 'wall');
+  P.rect = [-w + 0.2, -D + 0.25, w - 0.2, 0.1];
+}
+function bulb(P, x, y, z, c = [1, 0.86, 0.66], i = 1.9, H = 2.6) {
+  P.lamps.push({ p: [x, y, z], c, i }); P.light = [x, y - 0.1, z]; P.add('glow', sph(0.055, 12, 8), 0xfff2cf, x, y, z);
+  P.add('matte', lathe([[0.02, 0.13], [0.05, 0.1], [0.17, 0]], 20), 0x2c4a3e, x, y, z).add('matte', cyl(0.006, 0.006, H - y - 0.12, 5), 0x222222, x, (H + y + 0.12) / 2, z);
+}
+
+/* ---------- panelen ---------- */
+const panels = [];
+class Panel {
+  constructor(w, h, px, style = {}) {
+    this.w = w; this.h = h; const c = this.c = document.createElement('canvas'); c.width = px; c.height = Math.round(px * h / w); this.x = c.getContext('2d'); this.st = style;
+    this.t = new THREE.CanvasTexture(c); this.t.colorSpace = THREE.SRGBColorSpace; this.t.anisotropy = 4;
+    this.m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: this.t, transparent: true, depthTest: !style.front, side: THREE.DoubleSide })); if (style.front) this.m.renderOrder = 50;
+    scene.add(this.m); this.btn = []; this.hover = -1; this.key = ''; panels.push(this);
+  }
+  show(lines, btn = []) {
+    btn.forEach((b, i) => { b.r = b.r || (this.btn[i] && this.btn[i].r); }); this.btn = btn; this.lines = lines; const key = JSON.stringify([lines, btn.map(b => [b.t, b.on]), this.hover]); if (key === this.key) return; this.key = key;
+    const x = this.x, W = this.c.width, H = this.c.height, S = this.st; x.clearRect(0, 0, W, H);
+    x.fillStyle = S.bg || 'rgba(26,16,10,.92)'; x.strokeStyle = S.edge || '#ffd23f'; x.lineWidth = S.lw || 6; x.beginPath(); x.roundRect(5, 5, W - 10, H - 10, S.r ?? 26); x.fill(); x.stroke();
+    const bh = btn.length ? (S.bh || 74) : 0, cols = S.cols || btn.length, rows = btn.length ? Math.ceil(btn.length / cols) : 0; let tot = lines.reduce((a, l) => a + (l[1] || 36) * 1.3, 0), y = (H - tot - rows * (bh + 12)) / 2; x.textAlign = 'center'; x.textBaseline = 'middle';
+    for (const [t, s = 36, c = '#fff2dc', b] of lines) { y += s * 0.65; x.font = `${b ? 700 : 500} ${s}px ${S.font || 'system-ui,sans-serif'}`; x.fillStyle = c; x.fillText(t, W / 2, y, W - 50); y += s * 0.65; }
+    btn.forEach((b, i) => { const cw = (W - 60) / cols, r = b.r = [30 + (i % cols) * cw + 6, H - 26 - (rows - Math.floor(i / cols)) * (bh + 12) + 12, cw - 12, bh]; x.beginPath(); x.roundRect(...r, 14); const hot = this.hover === i; x.fillStyle = hot ? '#fff' : b.on ? '#ffd23f' : 'rgba(255,210,63,.16)'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#ffd23f'; x.stroke(); x.fillStyle = hot || b.on ? '#2a1a08' : '#ffe9b0'; x.font = `700 ${S.bs || 32}px system-ui,sans-serif`; x.fillText(b.t, r[0] + r[2] / 2, r[1] + bh / 2 + 2, r[2] - 12); });
+    this.t.needsUpdate = true;
+  }
+  ray(o, d) { // geeft [afstand, knop] of null
+    if (!this.m.visible || !this.btn.length) return null; const io = this.m.worldToLocal(o.clone()), id = this.m.worldToLocal(o.clone().add(d)).sub(io); if (id.z > -1e-4) return null;
+    const t = -io.z / id.z; if (t < 0) return null; const px = (io.x + id.x * t) / this.w + 0.5, py = 0.5 - (io.y + id.y * t) / this.h; if (px < 0 || px > 1 || py < 0 || py > 1) return null;
+    const X = px * this.c.width, Y = py * this.c.height; return [t, this.btn.findIndex(b => b.r && X > b.r[0] && X < b.r[0] + b.r[2] && Y > b.r[1] && Y < b.r[1] + b.r[3])];
+  }
+}
+function sign(w, h, px, fn) { return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex(px, Math.round(px * h / w), fn, false), transparent: true })); }
+
+/* ---------- geluid ---------- */
+let AC = null, A = {};
+function initAudio() {
+  if (AC) { AC.resume(); return; } AC = new (window.AudioContext || window.webkitAudioContext)();
+  A.out = AC.createDynamicsCompressor(); A.out.connect(AC.destination);
+  const nb = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = R() * 2 - 1; A.noise = nb;
+  const loop = (type, f, q, dest) => { const s = AC.createBufferSource(); s.buffer = nb; s.loop = true; const F = AC.createBiquadFilter(); F.type = type; F.frequency.value = f; F.Q.value = q; const g = AC.createGain(); g.gain.value = 0; s.connect(F).connect(g).connect(dest); s.start(0, R()); return { F, g: g.gain }; };
+  const pan = () => { const p = AC.createPanner(); p.panningModel = 'HRTF'; p.refDistance = 0.8; p.rolloffFactor = 1.3; p.connect(A.out); return p; };
+  A.sp = pan(); A.clue = pan(); A.one = pan(); A.s1 = loop('bandpass', 1800, 0.8, A.sp); A.s2 = loop('lowpass', 500, 0.7, A.sp);
+  A.room = loop('bandpass', 420, 0.6, A.out); A.wind = loop('bandpass', 500, 2, A.clue); A.tap = loop('highpass', 2200, 0.5, A.one);
+  A.mus = AC.createBiquadFilter(); A.mus.type = 'lowpass'; A.mus.frequency.value = 2600; A.mg = AC.createGain(); A.mg.gain.value = 0.5; A.mus.connect(A.mg).connect(A.out); A.next = AC.currentTime + 0.3; A.beat = 0;
+}
+const at = (p, v) => { if (!p) return; if (p.positionX) { p.positionX.value = v.x; p.positionY.value = v.y; p.positionZ.value = v.z; } else p.setPosition(v.x, v.y, v.z); };
+function tone(f, d = 0.12, type = 'sine', vol = 0.15, when = 0, slide = 1, dest) {
+  if (!AC) return; const t = AC.currentTime + when, o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide !== 1) o.frequency.exponentialRampToValueAtTime(f * slide, t + d);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0005, t + d); o.connect(g).connect(dest || A.out); o.start(t); o.stop(t + d + 0.03);
+}
+function hiss(d, f, vol, type = 'bandpass', when = 0, q = 1, to = f) {
+  if (!AC) return; const t = AC.currentTime + when, s = AC.createBufferSource(), F = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = A.noise; s.loop = true; F.type = type; F.Q.value = q; F.frequency.setValueAtTime(f, t); F.frequency.exponentialRampToValueAtTime(to, t + d);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + d); s.connect(F).connect(g).connect(A.out); s.start(t, R()); s.stop(t + d + 0.02);
+}
+const sfx = {
+  click: () => tone(660, 0.07, 'triangle'), good: () => [784, 1047].forEach((f, i) => tone(f, 0.14, 'triangle', 0.15, i * 0.07)), win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.22, 'triangle', 0.16, i * 0.12)),
+  bad: () => { tone(196, 0.3, 'sawtooth', 0.09); tone(147, 0.4, 'sawtooth', 0.09, 0.2); }, glug: () => tone(rnd(180, 230), 0.13, 'sine', 0.3, 0, 1.9), clink: () => { tone(2300, 0.3, 'sine', 0.07); tone(3470, 0.22, 'sine', 0.05); },
+  burp: () => { for (let i = 0; i < 11; i++) tone(rnd(70, 105) * (1 - i * 0.02), 0.09, 'sawtooth', 0.16, i * 0.055, 0.8); }, crash: () => { hiss(0.35, 5200, 0.35, 'highpass'); for (let i = 0; i < 6; i++) tone(rnd(2000, 5200), 0.2, 'sine', 0.05, R() * 0.15); },
+  door: () => { hiss(0.09, 900, 0.3); for (let i = 0; i < 6; i++) tone(rnd(260, 330) + i * 22, 0.1, 'sawtooth', 0.018, 0.1 + i * 0.09, 1.15); }, locked: () => { for (let i = 0; i < 3; i++) hiss(0.06, 1300, 0.3, 'bandpass', i * 0.1, 3); },
+  hop: () => hiss(0.12, 500, 0.12, 'lowpass'), scream: () => { tone(900, 0.75, 'sawtooth', 0.12, 0, 1.55); tone(910, 0.75, 'square', 0.05, 0, 1.6); }, meow: () => { tone(520, 0.25, 'sawtooth', 0.07, 0, 1.7); tone(880, 0.4, 'sawtooth', 0.07, 0.22, 0.55); }, quack: () => { tone(620, 0.1, 'square', 0.09, 0, 0.6); tone(560, 0.13, 'square', 0.09, 0.13, 0.55); },
+  flush: () => { hiss(2.6, 1500, 0.5, 'bandpass', 0, 0.5, 260); hiss(1.2, 300, 0.4, 'lowpass', 1.7, 4, 90); }, crowd: () => { hiss(1.6, 900, 0.4, 'bandpass', 0, 0.6, 1300); tone(392, 0.12, 'square', 0.06); tone(523, 0.3, 'square', 0.06, 0.12); }, buzz: () => { for (let i = 0; i < 5; i++) tone(rnd(190, 240), 0.06, 'sawtooth', 0.06, i * 0.05); },
+  thud: () => { hiss(0.12, 260, 0.6, 'lowpass'); tone(90, 0.16, 'sine', 0.3, 0, 0.5); }, zip: () => hiss(0.28, 1600, 0.22, 'bandpass', 0, 6, 4200), groan: () => tone(130, 0.9, 'sawtooth', 0.08, 0, 0.75),
+};
+const TUNE = [[60, 64, 67], [55, 62, 65], [57, 60, 64], [53, 57, 60]], MEL = [76, 79, 77, 76, 74, 72, 74, 77, 76, 74, 72, 69, 72, 76, 74, 71, 72, 72, 67, 72, 74, 72, 69, 67];
+function music() { // een accordeonwals uit de jukebox
+  if (!AC || AC.state !== 'running') return; const F = m => 440 * 2 ** ((m - 69) / 12);
+  if (A.next < AC.currentTime) A.next = AC.currentTime + 0.05;
+  while (A.next < AC.currentTime + 0.25) { const w = A.next - AC.currentTime, b = A.beat++, ch = TUNE[Math.floor(b / 6) % 4]; if (b % 3 === 0) tone(F(ch[0] - 12), 0.32, 'triangle', 0.16, w, 1, A.mus); else for (const n of ch) tone(F(n), 0.13, 'sawtooth', 0.02, w, 1, A.mus); if (Math.floor(b / 24) % 3 !== 2) { const n = MEL[b % 24]; tone(F(n), 0.38, 'sawtooth', 0.028, w, 1, A.mus); tone(F(n) * 1.006, 0.38, 'square', 0.013, w, 1, A.mus); } A.next += 0.42; }
+}
+
+/* ---------- het café ---------- */
+const bottles = []; let bottleGeo; const bar = new Place({ light: [0, 2.6, 0.1] }); let neon, barman, barHead;
+{
+  const P = bar, w = 3, z0 = -3, z1 = 2.5, H = 2.8; P.amb = [0.27, 0.21, 0.16];
+  for (const x of [-1.1, 1.1]) P.lamps.push({ p: [x, 2.0, -0.95], c: [1, 0.78, 0.5], i: 1.35 }); P.lamps.push({ p: [0, 2.4, 1.4], c: [1, 0.8, 0.55], i: 1.1 });
+  P.occ.push([-2.3, 0, -1.3, 2.3, 1.05, -0.62]);
+  P.surf('floor', [-w, 0, z1], [6, 0, 0], [0, 0, z0 - z1], 0.8).surf('ceil', [-w, H, z0], [6, 0, 0], [0, 0, z1 - z0], 1);
+  for (const [m, y, h, t] of [['panel', 0, 1.1, 0.8], ['green', 1.1, H - 1.1, 0.8]]) {
+    P.surf(m, [-w, y, z0], [6, 0, 0], [0, h, 0], t).surf(m, [-w, y, z1], [0, 0, z0 - z1], [0, h, 0], t).surf(m, [w, y, z0], [0, 0, z1 - z0], [0, h, 0], t);
+    P.surf(m, [w, y, z1], [-(w - 0.47), 0, 0], [0, h, 0], t).surf(m, [-0.47, y, z1], [-(w - 0.47), 0, 0], [0, h, 0], t);
+  } P.surf('green', [0.47, 2.07, z1], [-0.94, 0, 0], [0, H - 2.07, 0], 0.8);
+  P.surf('panel', [-2.3, 0, -0.66], [4.6, 0, 0], [0, 1.0, 0], 0.8);
+  P.box('gloss', 0x5b3014, 0, 1.0, -0.96, 4.7, 0.05, 0.74).box('metal', 0xd9a441, 0, 0.16, -0.5, 4.5, 0.035, 0.035); for (const x of [-2.2, -0.75, 0.75, 2.2]) P.box('metal', 0xd9a441, x, 0.15, -0.58, 0.03, 0.05, 0.16);
+  for (const s of [-1, 1]) P.box('matte', 0x3c2210, s * 2.98, 1.08, -0.25, 0.05, 0.05, 5.5); P.box('matte', 0x3c2210, 0, 1.08, z0 + 0.02, 6, 0.05, 0.05);
+  P.solid(0, 0, -0.96, 4.7, 1.05, 0.74, 'wood').solid(0, -0.1, -0.25, 6, 0.1, 5.5, 'floor').solid(0, 0, z0 - 0.05, 6, H, 0.1, 'wall').solid(-w - 0.05, 0, -0.25, 0.1, H, 5.5, 'wall').solid(w + 0.05, 0, -0.25, 0.1, H, 5.5, 'wall').solid(0, H, -0.25, 6, 0.1, 5.5, 'wall');
+  for (const s of [-1, 1]) P.solid(s * 1.735, 0, z1 + 0.05, 2.53, H, 0.1, 'wall'); P.solid(0, 2.07, z1 + 0.05, 0.94, H - 2.07, 0.1, 'wall');
+  // achterbar met flessen
+  P.box('matte', 0x4a2a14, 0, 0, -2.78, 4.4, 0.95, 0.42, 'wood').box('gloss', 0x6a3a1a, 0, 0.95, -2.76, 4.5, 0.04, 0.48);
+  for (const y of [1.35, 1.75]) P.box('gloss', 0x6a3a1a, -0.2, y, -2.86, 3.4, 0.03, 0.24); P.box('metal', 0x9fb4b8, -0.2, 1.02, -2.985, 3.3, 1.2, 0.01);
+  const bottle = lathe([[0, 0], [0.036, 0], [0.038, 0.02], [0.038, 0.15], [0.014, 0.21], [0.014, 0.27], [0.017, 0.275], [0.017, 0.29], [0, 0.29]], 12), cols = [0x1f6b34, 0x7a3a10, 0xc9882a, 0x8a1f2b, 0x2a4c8a, 0xd8d2c0, 0x3a2412];
+  bottleGeo = bottle; for (const y of [0.99, 1.38, 1.78]) for (let x = -1.8; x < 1.45; x += 0.105) if (R() > 0.1) bottles.push({ p: new V3(x + rnd(-0.01, 0.01), y, -2.86 + rnd(-0.02, 0.05)), c: new THREE.Color(pick(cols)), l: new THREE.Color(pick([0xf4ecd8, 0xe8c45a, 0xffffff])), ok: true });
+  // tapkraan
+  P.add('metal', cyl(0.07, 0.08, 0.03), 0xe8c070, -1.25, 1.065, -1.05).add('metal', cyl(0.035, 0.045, 0.34), 0xe8c070, -1.25, 1.23, -1.05).add('metal', cap(0.04, 0.34), 0xe8c070, -1.25, 1.42, -1.05, 0, 0, PI / 2);
+  for (const s of [-1, 0, 1]) P.add('metal', cyl(0.012, 0.009, 0.12), 0xf0f0f0, -1.25 + s * 0.13, 1.35, -0.99, 0.2).add('gloss', cap(0.016, 0.1), [0xb01e1e, 0xf2ead8, 0x1c5b33][s + 1], -1.25 + s * 0.13, 1.53, -1.03, -0.2);
+  P.box('metal', 0xbfc4c6, -1.25, 1.05, -0.95, 0.5, 0.012, 0.2);
+  for (const x of [-1.1, 1.1]) P.add('glow', sph(0.05, 12, 8), 0xffe6b0, x, 1.98, -0.95).add('gloss', lathe([[0.02, 0.14], [0.05, 0.11], [0.16, 0]], 20), 0x9a2a1c, x, 1.98, -0.95).add('matte', cyl(0.006, 0.006, 0.7, 5), 0x222222, x, 2.45, -0.95);
+  for (const x of [-1.75, -1.15, 1.2, 1.8]) { P.add('gloss', cyl(0.17, 0.16, 0.06, 20), 0x7a1f1a, x, 0.75, -0.12).add('metal', cyl(0.025, 0.025, 0.72, 10), 0xb8b0a0, x, 0.36, -0.12).add('metal', cyl(0.17, 0.19, 0.03, 20), 0xb8b0a0, x, 0.015, -0.12); P.solid(x, 0, -0.12, 0.3, 0.78, 0.3, 'wood'); P.occ.push([x - 0.15, 0.7, -0.27, x + 0.15, 0.78, 0.03]); }
+  // tafeltjes, dartbord, raam
+  for (const [x, z] of [[-2.15, 1.3], [2.15, 1.3]]) { P.add('gloss', cyl(0.38, 0.38, 0.035, 28), 0x6b3a18, x, 0.74, z).add('metal', cyl(0.03, 0.03, 0.7, 10), 0x333333, x, 0.37, z).add('metal', cyl(0.2, 0.22, 0.03, 20), 0x333333, x, 0.015, z).add('gloss', lathe([[0, 0], [0.03, 0], [0.034, 0.09], [0.02, 0.1]], 14), 0xd84a2a, x, 0.757, z).add('glow', sph(0.012, 8, 6), 0xffd98a, x, 0.83, z); P.solid(x, 0.7, z, 0.7, 0.06, 0.7, 'wood'); P.occ.push([x - 0.33, 0.7, z - 0.33, x + 0.33, 0.76, z + 0.33]); }
+  const dart = sign(0.5, 0.5, 256, x => { for (let r = 0; r < 4; r++) for (let i = 0; i < 20; i++) { x.fillStyle = r % 2 ? (i % 2 ? '#e9ddc0' : '#1c1a18') : (i % 2 ? '#1f7a3c' : '#c22a22'); x.beginPath(); x.moveTo(128, 128); x.arc(128, 128, [120, 112, 74, 66][r], i * PI / 10, (i + 1) * PI / 10); x.fill(); } x.fillStyle = '#1f7a3c'; x.beginPath(); x.arc(128, 128, 14, 0, 7); x.fill(); x.fillStyle = '#c22a22'; x.beginPath(); x.arc(128, 128, 7, 0, 7); x.fill(); }); dart.position.set(-2.98, 1.73, 0.3); dart.rotation.y = PI / 2; P.g.add(dart);
+  const win = sign(1.3, 1.0, 512, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#0e1a3a'); g.addColorStop(1, '#3c5486'); x.fillStyle = g; x.fillRect(0, 0, w, h); x.fillStyle = '#e8f0ff'; x.fillRect(0, h * 0.8, w, h); for (let i = 0; i < 5; i++) { x.fillStyle = '#16233f'; x.fillRect(i * 110, h * 0.5 + (i % 2) * 30, 90, h * 0.32); x.fillStyle = '#ffd27a'; x.fillRect(i * 110 + 20, h * 0.62, 18, 24); x.fillRect(i * 110 + 54, h * 0.62, 18, 24); x.fillStyle = '#e8f0ff'; x.fillRect(i * 110 - 4, h * 0.5 + (i % 2) * 30 - 8, 98, 10); } x.fillStyle = '#fff'; for (let i = 0; i < 130; i++) { x.globalAlpha = rnd(0.3, 1); x.beginPath(); x.arc(R() * w, R() * h, rnd(1, 3), 0, 7); x.fill(); } x.globalAlpha = 1; x.strokeStyle = '#4a2a14'; x.lineWidth = 26; x.strokeRect(0, 0, w, h); x.lineWidth = 12; x.beginPath(); x.moveTo(w / 2, 0); x.lineTo(w / 2, h); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.stroke(); }); win.position.set(2.98, 1.7, 0.6); win.rotation.y = -PI / 2; P.g.add(win);
+  const wc = sign(0.62, 0.24, 384, (x, w, h) => { x.fillStyle = '#1d5b38'; x.beginPath(); x.roundRect(2, 2, w - 4, h - 4, 18); x.fill(); x.fillStyle = '#fff'; x.font = '700 88px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('WC ↓', w / 2, h / 2 + 4); }); wc.position.set(0, 2.24, 2.47); wc.rotation.y = PI; P.g.add(wc);
+  neon = sign(1.9, 0.44, 1024, (x, w, h) => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = 'italic 700 150px Georgia,serif'; x.shadowColor = '#ffb400'; x.shadowBlur = 38; x.strokeStyle = '#ffd23f'; x.lineWidth = 9; x.strokeText('Hoge Nood', w / 2, h / 2); x.shadowBlur = 12; x.strokeStyle = '#fff6d0'; x.lineWidth = 3; x.strokeText('Hoge Nood', w / 2, h / 2); }); neon.position.set(-0.2, 2.45, -2.95); P.g.add(neon);
+  // Gerard
+  const B = new Place(), skin = 0xe0a27c; B.add('matte', lathe([[0, 0.7], [0.17, 0.7], [0.23, 0.9], [0.25, 1.08], [0.22, 1.28], [0.19, 1.4], [0.08, 1.47], [0, 1.48]], 20), 0xf2ede2).add('matte', cyl(0.06, 0.07, 0.12), skin, 0, 1.5, 0).box('matte', 0x1f3f30, 0, 0.7, 0.225, 0.34, 0.55, 0.05);
+  for (const s of [-1, 1]) B.add('matte', cap(0.055, 0.25), 0xf2ede2, s * 0.27, 1.25, 0.04, -0.35, 0, s * 0.3).add('matte', cap(0.045, 0.22), skin, s * 0.3, 1.09, 0.18, -1.25, 0, s * -0.15).add('matte', sph(0.05), skin, s * 0.28, 1.06, 0.33);
+  B.build(); barman = B.g; barman.position.set(-0.05, 0.1, -1.8); P.g.add(barman); const Hd = new Place();
+  Hd.add('matte', new THREE.SphereGeometry(0.125, 24, 18).scale(0.92, 1.15, 0.98), skin).add('matte', sph(0.03), 0xd08a66, 0, -0.01, 0.13).add('matte', new THREE.SphereGeometry(0.129, 20, 10, 0, 7, 0, 1.15).scale(0.94, 1.1, 0.98), 0x5a4230, 0, 0.02, -0.02, -0.35);
+  for (const s of [-1, 1]) Hd.add('gloss', sph(0.02), 0xffffff, s * 0.045, 0.03, 0.107).add('gloss', sph(0.011), 0x1a120c, s * 0.045, 0.03, 0.122).add('matte', cap(0.009, 0.035), 0x4a3424, s * 0.047, 0.076, 0.118, 0, 0, PI / 2 - s * 0.16).add('matte', cap(0.017, 0.045), 0x5a4230, s * 0.036, -0.05, 0.122, 0, 0, PI / 2 - s * 0.45).add('matte', sph(0.026), skin, s * 0.118, 0, 0);
+  Hd.build(); barHead = Hd.g; barHead.position.set(0, 1.64, 0.01); barman.add(barHead);
+  P.rect = [-2.75, -0.35, 2.75, 2.45]; P.build().put(0, 0, 0);
+}
+const chalk = new Panel(1.15, 1.0, 768, { bg: '#1d2823', edge: '#7a4a22', lw: 26, r: 10, font: 'Georgia,serif', cols: 2, bs: 34 }); chalk.m.position.set(1.95, 1.72, -1.72); chalk.m.rotation.y = -0.62;
+const bubble = new Panel(0.95, 0.3, 768, { bg: '#fff8e8', edge: '#5b3014', lw: 5, r: 40 }); bubble.m.position.set(-0.72, 1.86, -1.62); bubble.m.rotation.y = 0.18;
+
+/* ---------- de gang ---------- */
+const SLOTS = [[-1, 4.0, PI / 2], [1, 4.0, -PI / 2], [-1, 6.3, PI / 2], [1, 6.3, -PI / 2], [-1, 8.6, PI / 2], [1, 8.6, -PI / 2]], HZ = [2.6, 10.2];
+const hall = new Place({ light: [0, 2.3, 6.3] });
+{
+  const P = hall, H = 2.6, [a, b] = HZ; P.amb = [0.24, 0.21, 0.19]; for (const z of [3.9, 6.4, 8.9]) { P.lamps.push({ p: [0, 2.4, z], c: [1, 0.84, 0.62], i: 0.95 }); P.add('glow', new THREE.SphereGeometry(0.11, 16, 8, 0, 7, PI / 2, PI / 2), 0xffedc4, 0, H, z).add('metal', cyl(0.13, 0.13, 0.02, 20), 0xc9a050, 0, H - 0.01, z); }
+  P.surf('terra', [-1, 0, b], [2, 0, 0], [0, 0, a - b], 1.1).surf('ceil', [-1, H, a], [2, 0, 0], [0, 0, b - a], 1);
+  const strip = (m, y, h, t) => {
+    for (const s of [-1, 1]) { let z = a; for (const c of [4.0, 6.3, 8.6, null]) { const e = c === null ? b : c - 0.47; if (s > 0) P.surf(m, [1, y, z], [0, 0, e - z], [0, h, 0], t); else P.surf(m, [-1, y, e], [0, 0, z - e], [0, h, 0], t); z = c + 0.47; } }
+    for (const [zz, d] of [[a, 1], [b, -1]]) { P.surf(m, [d * -1, y, zz], [d * 0.53, 0, 0], [0, h, 0], t).surf(m, [d * 0.47, y, zz], [d * 0.53, 0, 0], [0, h, 0], t); }
+  }; strip('panel', 0, 1.1, 0.8); strip('plaster', 1.1, H - 1.1, 1);
+  P.solid(0, -0.1, (a + b) / 2, 2, 0.1, b - a, 'floor').solid(0, H, (a + b) / 2, 2, 0.1, b - a, 'wall');
+  for (const s of [-1, 1]) { let z = a; for (const c of [4.0, 6.3, 8.6, null]) { const e = c === null ? b : c - 0.47; P.solid(s * 1.05, 0, (z + e) / 2, 0.1, H, e - z, 'wall'); if (c) P.solid(s * 1.05, 2.07, c, 0.1, H - 2.07, 0.94, 'wall').surf('plaster', s > 0 ? [1, 2.07, c - 0.47] : [-1, 2.07, c + 0.47], [0, 0, s * 0.94], [0, H - 2.07, 0], 1); z = c + 0.47; } P.solid(s * 0.735, 0, b + 0.05, 0.53, H, 0.1, 'wall'); }
+  P.solid(0, 2.07, b + 0.05, 0.94, H - 2.07, 0.1, 'wall').surf('plaster', [0.47, 2.07, b], [-0.94, 0, 0], [0, H - 2.07, 0], 1).surf('plaster', [-0.47, 2.07, a], [0.94, 0, 0], [0, H - 2.07, 0], 1);
+  // affiches
+  const poster = (txt, sub, bg, fg, x, z, ry) => { const m = sign(0.42, 0.58, 256, (c, w, h) => { c.fillStyle = bg; c.fillRect(0, 0, w, h); c.strokeStyle = fg; c.lineWidth = 6; c.strokeRect(10, 10, w - 20, h - 20); c.fillStyle = fg; c.textAlign = 'center'; c.font = '700 40px Georgia'; txt.split('|').forEach((t, i) => c.fillText(t, w / 2, 92 + i * 50, w - 36)); c.font = '500 22px system-ui'; sub.split('|').forEach((t, i) => c.fillText(t, w / 2, h - 86 + i * 30, w - 36)); }); m.position.set(x, 1.62, z); m.rotation.y = ry; P.g.add(m); };
+  poster('GROOT|KAART-|PRIJSKAMP', 'zaterdag 20 u.|1ste prijs: een ham', '#f0d9a0', '#7a1f1a', -0.99, 5.15, PI / 2); poster('WIE NIET|MIKT|DIE DWEILT', 'de directie', '#e9e2d0', '#1c4a6a', 0.99, 5.15, -PI / 2); poster('QUIZ', 'thema: sanitair|door de eeuwen heen', '#1f5a44', '#ffe08a', -0.99, 7.45, PI / 2); poster('VERMIST|1 WC-BRIL', 'inlichtingen|aan de toog', '#fff', '#222', 0.99, 7.45, -PI / 2);
+  P.rect = [-0.85, a - 0.3, 0.85, b + 0.1]; P.build().put(0, 0, 0);
+}
+
+/* ---------- deuren ---------- */
+const plateTex = {}; const PLATES = ['PRIVÉ', '?', 'NIET HIER', 'MISSCHIEN', 'TOCH NIET', 'HIER?', 'MANNEN (M/V/X)', 'DIRECTIE', 'BIJNA', 'KOUD', 'WARM'];
+const plateMat = t => plateTex[t] || (plateTex[t] = new THREE.MeshBasicMaterial({ map: tex(256, 80, (x, w, h) => { x.fillStyle = '#e8c878'; x.beginPath(); x.roundRect(2, 2, w - 4, h - 4, 12); x.fill(); x.fillStyle = '#3a2208'; x.font = '700 34px Georgia'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, w / 2, h / 2 + 2, w - 20); }, false) }));
+const doors = [], doorGeo = (() => { const P = new Place(), D = 0x7a4420; P.box('matte', D, 0.45, 0.01, 0, 0.9, 2.04, 0.04); for (const s of [-1, 1]) { for (const [y, h] of [[0.15, 0.7], [1.0, 0.36], [1.52, 0.4]]) for (const x of [0.25, 0.65]) P.box('matte', 0x8f5429, x, y, s * 0.021, 0.3, h, 0.012); P.add('metal', sph(0.032), 0xe0b050, 0.82, 1.02, s * 0.07).add('metal', cyl(0.012, 0.012, 0.07, 8), 0xe0b050, 0.82, 1.02, s * 0.04, PI / 2); } P.build(); scene.remove(P.g); return P.g; })();
+const frameGeo = (() => { const P = new Place(); for (const s of [-1, 1]) P.box('matte', 0x55300f, s * 0.49, 0, -0.05, 0.07, 2.12, 0.16); P.box('matte', 0x55300f, 0, 2.06, -0.05, 1.05, 0.08, 0.16).box('matte', 0x55300f, 0, -0.02, -0.05, 0.94, 0.028, 0.16); P.build(); scene.remove(P.g); return P.g; })();
+function makeDoor(x, z, ry) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g); g.add(frameGeo.clone()); const leaf = new THREE.Group(); leaf.position.set(-0.45, 0, -0.05); g.add(leaf); leaf.add(doorGeo.clone());
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.1125), plateMat('?')); plate.position.set(0.45, 1.45, 0.031); leaf.add(plate); g.updateMatrixWorld(true);
+  const c = new V3(0, 1, -0.05).applyMatrix4(g.matrixWorld), al = Math.abs(Math.sin(ry)) > 0.5, d = { g, leaf, plate, x, z, open: 0, want: 0, room: null, lock: '', c, box: { a: [c.x - (al ? 0.03 : 0.47), 0, c.z - (al ? 0.47 : 0.03)], b: [c.x + (al ? 0.03 : 0.47), 2.07, c.z + (al ? 0.47 : 0.03)], tag: 'wood' } }; d.box.door = d; doors.push(d); return d;
+}
+const barDoor = makeDoor(0, 2.5, PI); barDoor.plate.material = plateMat('NAAR DE WC'); const side = SLOTS.map(s => makeDoor(...s)), endDoor = makeDoor(0, HZ[1], PI);
+
+/* ---------- sanitair ---------- */
+// Een urinoir is hier een diepteveld: op elke plek (x, y) van de achterwand weet je hoe ver het porselein naar voren komt.
+class Urinal {
+  constructor(cx, k = 1) { this.cx = cx; this.W = 0.2 * k; this.H = 0.4 * k; this.cy = 0.6 + this.H; this.k = k; }
+  R(th) { return lerp(0.33, 0.13, sm(0.12, 0.85, (Math.sin(th) + 1) / 2)) * (0.6 + 0.4 * this.k); }
+  z(x, y) { const a = (x - this.cx) / this.W, b = (y - this.cy) / this.H, r = Math.hypot(a, b); return 0.045 + (this.R(Math.atan2(b, a)) - 0.045) * Math.pow(Math.min(r, 1), 2.7); }
+  n(x, y, o) { const e = 0.004; return o.set(-(this.z(x + e, y) - this.z(x - e, y)) / (2 * e), -(this.z(x, y + e) - this.z(x, y - e)) / (2 * e), 1).normalize(); }
+  geo(part) {
+    const rings = part === 'in' ? Array.from({ length: 13 }, (_, i) => [i / 12, null]) : [[1, 0, 1], [1.02, 0.012, 1], [1.07, 0.013, 1], [1.1, 0, 1], [1.12, -0.02, 1], [1.12, 0, 0.55], [1.0, 0, 0.2], [0.9, -0.03, 0]], N = 40, p = [], ix = [];
+    for (const [r, dz, f] of rings) for (let j = 0; j <= N; j++) { const th = j / N * PI * 2, x = this.cx + Math.cos(th) * this.W * r, y = this.cy + Math.sin(th) * this.H * r; p.push(x, y, dz === null ? this.z(x, y) : this.R(th) * f + dz); }
+    for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < N; j++) { const a = i * (N + 1) + j, b = a + N + 1; ix.push(a, b, b + 1, a, b + 1, a + 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
+  }
+  put(P, z0, col = 0xf6f4ee, inCol = col) {
+    this.P = P; this.z0 = z0; P.add('gloss', this.geo('in'), inCol, 0, 0, z0, 0, 0, 0, 'porselein').add('gloss', this.geo('rim'), col, 0, 0, z0, 0, 0, 0, 'rand');
+    const y = this.cy - this.H * 0.62, n = this.n(this.cx, y, new V3()), q = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, n));
+    P.add('metal', cyl(0.032, 0.034, 0.008, 18), 0xb9bec0, this.cx, y, z0 + this.z(this.cx, y) + 0.004, q.x, q.y, q.z); for (let i = 0; i < 5; i++) P.add('matte', cyl(0.004, 0.004, 0.002, 6), 0x111111, this.cx + Math.cos(i * 1.257) * 0.017, y + Math.sin(i * 1.257) * 0.013, z0 + this.z(this.cx, y) + 0.018, q.x, q.y, q.z);
+    const t = this.cy + this.H * 1.12; P.add('metal', cyl(0.013, 0.013, 0.2, 12), 0xd8dcde, this.cx, t + 0.08, z0 + 0.06).add('metal', cyl(0.036, 0.036, 0.05, 20), 0xd8dcde, this.cx, t + 0.18, z0 + 0.05, PI / 2);
+    P.acts.push({ p: [this.cx, t + 0.18, z0 + 0.07], r: 0.1, name: 'Doorspoelen', fn: () => flush() });
+  }
+}
+function sink(P, x, z, ry) { // tegen de zijmuur
+  const c = Math.cos(ry), s = Math.sin(ry), L = (a, y, b) => [x + a * c + b * s, y, z - a * s + b * c];
+  P.add('gloss', lathe([[0.02, 0.76], [0.1, 0.765], [0.17, 0.83], [0.185, 0.87], [0.2, 0.87], [0.2, 0.84], [0.13, 0.74], [0.05, 0.7]], 24), 0xf6f4ee, ...L(0, 0, 0.2), 0, 0, 0, 'porselein').add('gloss', cyl(0.05, 0.07, 0.72, 16), 0xf6f4ee, ...L(0, 0.36, 0.12));
+  P.add('metal', cyl(0.014, 0.018, 0.14, 10), 0xd8dcde, ...L(0, 0.94, 0.04)).add('metal', cap(0.011, 0.09), 0xd8dcde, ...L(0, 1.0, 0.09), PI / 2, ry, 0, 0);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.6), new THREE.MeshStandardMaterial({ color: 0xcfdde0, metalness: 1, roughness: 0.04 })); m.position.set(...L(0, 1.5, 0.012)); m.rotation.y = ry; P.g.add(m);
+  P.acts.push({ p: L(0, 0.95, 0.15), r: 0.18, name: 'Handen wassen', fn: w => wash(w) });
+}
+function paper(P, x, y, z, ry) { P.add('matte', cyl(0.055, 0.055, 0.1, 20), 0xffffff, x, y, z, 0, ry, PI / 2, 'rol').add('metal', cyl(0.008, 0.008, 0.15, 8), 0xc8ccce, x, y, z, 0, ry, PI / 2); P.acts.push({ p: [x, y, z], r: 0.13, name: 'Wc-papier nemen', fn: h => takePaper(h) }); }
+const wcRoom = (o = {}) => { const P = new Place(o); P.amb = [0.4, 0.38, 0.36]; return P; }, rooms = {};
+{ // de vlieg: drie urinoirs
+  const P = rooms.vlieg = wcRoom(); shell(P, 2.2, 3, 2.6, 'plaster', 'check', 0.8, 0.9, 'metro'); P.surfs.find(s => s.mat === 'plaster').mat = 'metro'; bulb(P, 0, 2.1, -1.7);
+  P.ur = [-0.68, 0, 0.68].map(x => { const u = new Urinal(x); u.put(P, -3); return u; }); sink(P, 1.1, -0.75, -PI / 2); P.board = [0, 1.98, -2.96, 0.8]; P.build();
+}
+{ // voetbal
+  const P = rooms.voetbal = wcRoom(); shell(P, 2.2, 3, 2.6, 'metro', 'check', 0.8, 0.9, 'metroG'); bulb(P, 0, 2.15, -1.7);
+  const u = new Urinal(0, 1.22); u.cy = 0.52 + u.H; u.put(P, -3, 0xf6f4ee, 0x58b158); P.ur = [u]; sink(P, 1.1, -0.75, -PI / 2); P.board = [0, 2.06, -2.96, 0.78]; P.build();
+  P.goal = new THREE.Group(); const gm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }); for (const [x, y, w, h] of [[-0.058, 0, 0.009, 0.075], [0.058, 0, 0.009, 0.075], [0, 0.037, 0.125, 0.009]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.012), gm); b.position.set(x, y, 0.03); P.goal.add(b); }
+  const net = sign(0.116, 0.075, 128, (x, w, h) => { x.strokeStyle = 'rgba(255,255,255,.8)'; x.lineWidth = 2; for (let i = 0; i < w; i += 10) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, h); x.stroke(); } for (let i = 0; i < h; i += 10) { x.beginPath(); x.moveTo(0, i); x.lineTo(w, i); x.stroke(); } }); net.position.z = 0.012; P.goal.add(net); P.g.add(P.goal);
+  P.ball = P.mesh(sph(0.026, 20, 14), new THREE.MeshStandardMaterial({ roughness: 0.35, map: tex(128, 64, (x, w, h) => { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.fillStyle = '#16161a'; for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) { x.beginPath(); x.arc(i * 26 + (j % 2) * 13 + 6, 11 + j * 21, 6, 0, 7); x.fill(); } }, false) }));
+}
+{ // de wc-pot
+  const P = rooms.pot = wcRoom(); shell(P, 2.2, 3, 2.6, 'plaster', 'terra', 0.8, 1.1, 'blue'); bulb(P, 0, 2.15, -1.6); P.occ.push([-0.2, 0, -2.75, 0.2, 0.4, -2.2], [-0.2, 0.4, -3, 0.2, 0.8, -2.8]);
+  const z = -2.46, el = g => g.scale(1, 1, 1.28);
+  P.add('gloss', el(lathe([[0.001, 0.2], [0.07, 0.205], [0.1, 0.24], [0.135, 0.32], [0.15, 0.39], [0.158, 0.4]], 32)), 0xf6f4ee, 0, 0, z, 0, 0, 0, 'pot').add('gloss', el(lathe([[0.158, 0.4], [0.165, 0.41], [0.185, 0.41], [0.194, 0.395], [0.185, 0.33], [0.13, 0.17], [0.12, 0.08], [0.135, 0.01], [0.135, 0]], 32)), 0xf6f4ee, 0, 0, z, 0, 0, 0, 'rand').box('gloss', 0xf6f4ee, 0, 0, -2.75, 0.22, 0.4, 0.3);
+  P.box('gloss', 0xf6f4ee, 0, 0.4, -2.9, 0.4, 0.36, 0.17, 'bak').box('gloss', 0xf6f4ee, 0, 0.76, -2.9, 0.42, 0.03, 0.19).add('metal', cyl(0.028, 0.028, 0.012, 20), 0xd8dcde, 0, 0.796, -2.9);
+  P.add('gloss', new THREE.CircleGeometry(0.086, 24).scale(1, 1.28, 1), 0x6fb6cf, 0, 0.222, z, -PI / 2, 0, 0, 'water'); P.acts.push({ p: [0, 0.8, -2.9], r: 0.12, name: 'Doorspoelen', fn: () => flush() });
+  P.add('matte', el(lathe([[0.45, 0.002], [0.44, 0.014], [0.24, 0.014], [0.24, 0.002]], 32)), 0xc85a3a, 0, 0, z + 0.05);
+  P.add('gloss', lathe([[0, 0], [0.09, 0], [0.12, 0.2], [0.13, 0.2], [0.13, 0.22], [0.11, 0.22], [0.1, 0.19], [0, 0.19]], 20), 0xd8743a, -0.78, 0, -2.66, 0, 0, 0, 'plant'); for (let i = 0; i < 16; i++) { const a = i * 2.4, t = 0.35 + (i % 4) * 0.17; P.add('matte', new THREE.SphereGeometry(0.05, 8, 6).scale(0.55, 3.2, 0.14), [0x3a7a3a, 0x4f9a4a, 0x2f6a38][i % 3], -0.78 + Math.sin(a) * 0.08 * (1 + t), 0.36 + (i % 3) * 0.04, -2.66 + Math.cos(a) * 0.08 * (1 + t), t, a, 0, 'plant'); }
+  for (const [g, c, x, y, zz] of [[new THREE.SphereGeometry(0.045, 16, 12).scale(1, 0.75, 1.2), 0xffd21f, 0, 0.823, 0], [sph(0.029), 0xffd21f, 0, 0.872, 0.03], [new THREE.SphereGeometry(0.014, 8, 6).scale(1.2, 0.4, 1), 0xff7a1a, 0, 0.868, 0.062]]) P.add('gloss', g, c, 0.13 + x, y, -2.9 + zz, 0, 0, 0, 'eend'); for (const s of [-1, 1]) P.add('gloss', sph(0.005, 8, 6), 0x111111, 0.13 + s * 0.013, 0.88, -2.844);
+  paper(P, -0.5, 0.75, -2.93, 0); sink(P, 1.1, -0.9, -PI / 2);
+  // bril en deksel scharnieren achteraan
+  P.hinge = new THREE.Group(); P.hinge.position.set(0, 0.417, z - 0.2); P.g.add(P.hinge); const seatG = new THREE.TorusGeometry(0.162, 0.036, 10, 40).rotateX(PI / 2).scale(1, 0.38, 1.26).translate(0, 0.01, 0.2); P.seatGeo = seatG.toNonIndexed(); P.hinge.add(new THREE.Mesh(seatG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 })));
+  const lid = new THREE.Mesh(new THREE.SphereGeometry(0.2, 28, 8, 0, 7, 0, PI / 2).scale(1, 0.12, 1.26).translate(0, 0, 0.2), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, side: THREE.DoubleSide })); lid.position.set(0, 0.445, z - 0.205); lid.rotation.x = -1.72; P.g.add(lid);
+  P.seatUp = false; P.seatA = 0; P.acts.push({ p: [0, 0.45, z + 0.2], r: 0.19, name: 'Bril', fn: () => toggleSeat() }); P.board = [0, 1.62, -2.96, 1.0];
+  const S = z; P.good = [[0, 0.23, S], [0.045, 0.23, S + 0.05], [-0.045, 0.23, S - 0.04], [0.115, 0.31, S], [-0.115, 0.31, S], [0, 0.3, S - 0.15]].map(p => ({ p, r: 0.07 }));
+  P.bad = [[-0.162, 0.44, S, 0.07], [0.162, 0.44, S, 0.07], [0, 0.44, S + 0.2, 0.07], [0, 0.6, -2.81, 0.09], [0.13, 0.85, -2.86, 0.08], [-0.78, 0.23, -2.55, 0.14], [-0.5, 0.75, -2.87, 0.08], [0.42, 0.01, S + 0.1, 0.1], [-0.4, 0.01, S + 0.15, 0.1], [0, 0.01, S + 0.42, 0.1]].map(p => ({ p: p.slice(0, 3), r: p[3] })); P.build();
+}
+{ // bezemkast
+  const P = rooms.kast = new Place({ gag: 'Bezemkast. Verleidelijk, maar nee.', snd: 'thud' }); shell(P, 1.7, 1.5, 2.4, 'plaster', 'floor', 1, 0.8); bulb(P, 0.3, 2.0, -0.8, undefined, 1.2, 2.4);
+  for (const y of [1.1, 1.55]) P.box('matte', 0x6b4a2c, 0, y, -1.38, 1.6, 0.03, 0.24, 'wood'); for (let i = 0; i < 8; i++) P.add('gloss', cyl(0.045, 0.05, 0.2, 12), pick([0x2a6fc0, 0xe0b020, 0x2f9a4a, 0xd84a2a]), -0.65 + i * 0.18, i % 2 ? 1.23 : 1.68, -1.38);
+  P.add('gloss', lathe([[0, 0], [0.13, 0], [0.17, 0.28], [0.18, 0.28]], 20), 0x2a7ac0, -0.45, 0, -1.0, 0, 0, 0, 'metal').add('matte', cyl(0.013, 0.013, 1.35, 8), 0xc9a060, -0.4, 0.72, -1.1, -0.15, 0, 0.12); P.build();
+  const B = new Place(); B.add('matte', cyl(0.013, 0.013, 1.4, 8), 0xc9a060, 0, 0.8, 0).box('matte', 0xa02a1a, 0, 0.05, 0, 0.3, 0.09, 0.06).box('matte', 0xe0c070, 0, 0, 0, 0.29, 0.06, 0.05); B.build(); P.g.add(B.g); B.g.position.set(0.25, 0, -0.95); P.anim = t => { B.g.rotation.x = 1.42 * sm(0.4, 1, t) ** 2; };
+}
+{ // dames
+  const P = rooms.dames = new Place({ gag: '"BEZET!!" Dat was de damestoilet.', snd: 'scream' }); P.amb = [0.4, 0.36, 0.37]; shell(P, 2.2, 2.6, 2.6, 'pink', 'check', 0.9, 0.9); bulb(P, 0, 2.15, -0.9);
+  P.box('matte', 0xf3d6de, 0, 0.18, -1.7, 2.18, 1.85, 0.04, 'wood').box('matte', 0xd8879c, 0, 0.2, -1.67, 0.75, 1.8, 0.02).add('glow', cyl(0.025, 0.025, 0.01, 16), 0xff2a1a, 0.3, 1.05, -1.655, PI / 2); for (const s of [-1, 1]) P.add('gloss', new THREE.SphereGeometry(0.05, 12, 8).scale(0.8, 0.8, 1.9), 0xc0203a, s * 0.1, 0.05, -1.86, 0, s * 0.2); P.build();
+}
+{ // de kat
+  const P = rooms.kat = new Place({ gag: 'Bezet. De kat was eerst.', snd: 'meow' }); shell(P, 1.7, 1.7, 2.4, 'green', 'floor', 0.8, 0.8); bulb(P, 0, 1.95, -0.7, undefined, 1.4, 2.4);
+  P.box('gloss', 0x4a78b8, 0, 0, -1.2, 0.62, 0.03, 0.46, 'metal'); for (const [x, z, w, d] of [[0, -0.98, 0.62, 0.02], [0, -1.42, 0.62, 0.02], [-0.3, -1.2, 0.02, 0.46], [0.3, -1.2, 0.02, 0.46]]) P.box('gloss', 0x4a78b8, x, 0, z, w, 0.13, d); P.box('matte', 0xd8cdb8, 0, 0.03, -1.2, 0.58, 0.04, 0.42);
+  const c = 0xd88a3c; P.add('matte', new THREE.SphereGeometry(0.13, 18, 14).scale(0.9, 1.25, 1), c, 0, 0.2, -1.24).add('matte', sph(0.085, 18, 14), c, 0, 0.42, -1.16).add('matte', new THREE.SphereGeometry(0.05, 12, 8).scale(0.9, 1.4, 0.5), 0xf6e6d0, 0, 0.23, -1.12).add('matte', new THREE.TorusGeometry(0.13, 0.024, 8, 16, 3.4), c, 0.08, 0.09, -1.24, PI / 2, 0, 0.5);
+  for (const s of [-1, 1]) P.add('matte', new THREE.ConeGeometry(0.032, 0.07, 4), c, s * 0.05, 0.505, -1.165, 0, 0, -s * 0.22).add('glow', new THREE.SphereGeometry(0.015, 10, 8), 0xc8f060, s * 0.034, 0.435, -1.085).add('glow', new THREE.SphereGeometry(0.008, 8, 8).scale(0.45, 1.5, 1), 0x111111, s * 0.034, 0.435, -1.074).add('matte', sph(0.03), c, s * 0.05, 0.1, -1.1); P.add('matte', sph(0.011), 0xc05a5a, 0, 0.41, -1.075); P.build();
+}
+{ // voorraad
+  const P = rooms.vaten = new Place({ gag: 'De voorraad. Hier komt het vandaan, hier hoort het niet terug.', snd: 'thud' }); shell(P, 2.2, 2.2, 2.4, 'brick', 'terra', 0.9, 1.1); bulb(P, 0, 1.95, -0.9, undefined, 1.5, 2.4);
+  const keg = lathe([[0, 0], [0.17, 0], [0.19, 0.03], [0.19, 0.13], [0.2, 0.15], [0.19, 0.17], [0.19, 0.36], [0.2, 0.38], [0.19, 0.4], [0.19, 0.5], [0.17, 0.54], [0, 0.52]], 24); for (const [x, y, z] of [[-0.8, 0, -1.9], [-0.36, 0, -1.92], [0.08, 0, -1.9], [-0.58, 0.54, -1.9], [-0.14, 0.54, -1.9], [-0.84, 0, -1.4]]) P.add('metal', keg, 0xc2c6c8, x, y, z, 0, 0, 0, 'metal'); for (let i = 0; i < 4; i++) { P.box('matte', 0xc0301e, 0.75, i * 0.26, -1.85, 0.42, 0.24, 0.32, 'wood'); for (let k = 0; k < 6; k++) P.add('gloss', cyl(0.028, 0.028, 0.05, 8), 0x5a2a10, 0.6 + (k % 3) * 0.14, i * 0.26 + 0.25, -1.93 + Math.floor(k / 3) * 0.14); } P.build();
+}
+{ // dichtgemetseld
+  const P = rooms.muur = new Place({ gag: 'Een muur. De architect was Gerards neef.', snd: 'bad' }); shell(P, 1.2, 1.1, 2.4, 'brick', 'terra', 0.9, 1.1); P.lamps.push({ p: [0, 1.6, 0.5], c: [1, 0.85, 0.65], i: 1.3 }); P.light = [0, 1.7, -0.2]; P.build();
+}
+/* de tuin in de sneeuw */
+let snowman, flakes; {
+  const P = rooms.sneeuw = new Place({ out: true, light: [0, 2.4, -1.2] }); P.amb = [0.3, 0.37, 0.52]; P.lamps.push({ p: [0, 2.3, -0.3], c: [1, 0.75, 0.42], i: 1.7 }, { p: [-3, 7, -5], c: [0.6, 0.72, 1], i: 6, s: 0.4 });
+  P.surf('snow', [-7, 0, 0], [14, 0, 0], [0, 0, -13], 1.6).surf('brick', [-0.47, 0, 0], [-6.5, 0, 0], [0, 3.6, 0], 0.9).surf('brick', [7, 0, 0], [-6.53, 0, 0], [0, 3.6, 0], 0.9).surf('brick', [0.47, 2.07, 0], [-0.94, 0, 0], [0, 1.53, 0], 0.9);
+  P.solid(0, -0.1, -6.5, 14, 0.1, 13, 'sneeuw').solid(-3.7, 0, 0.05, 6.5, 3.6, 0.1, 'wall').solid(3.7, 0, 0.05, 6.5, 3.6, 0.1, 'wall').solid(0, 0, -13, 14, 2, 0.1, 'wood').solid(-7, 0, -6.5, 0.1, 2, 13, 'wood').solid(7, 0, -6.5, 0.1, 2, 13, 'wood');
+  P.add('metal', cyl(0.02, 0.02, 0.2, 8), 0x333333, 0, 2.42, -0.1, PI / 2).add('glow', sph(0.07), 0xffdf9a, 0, 2.35, -0.22);
+  for (let i = 0; i < 46; i++) { const x = -6.9 + i * 0.3; P.box('matte', 0x5d4330, x, 0, -12.9, 0.24, 1.5 + (i % 3) * 0.05, 0.04).box('matte', 0xe9f1ff, x, 1.5 + (i % 3) * 0.05, -12.9, 0.26, 0.06, 0.09); } for (const s of [-1, 1]) for (let i = 0; i < 42; i++) P.box('matte', 0x5d4330, s * 6.9, 0, -0.3 - i * 0.3, 0.04, 1.5, 0.24).box('matte', 0xe9f1ff, s * 6.9, 1.5, -0.3 - i * 0.3, 0.09, 0.06, 0.26);
+  for (const [x, z, k] of [[-4.6, -7.5, 1.3], [-2.4, -10.6, 1.6], [2.2, -11, 1.4], [4.9, -8.6, 1.7], [5.4, -4.4, 1.0], [-5.6, -3.8, 1.1]]) { P.add('matte', cyl(0.09 * k, 0.12 * k, 0.6 * k, 8), 0x4a3020, x, 0.3 * k, z); for (let i = 0; i < 4; i++) { const r = (0.95 - i * 0.2) * k, y = (0.85 + i * 0.52) * k; P.add('matte', new THREE.ConeGeometry(r, 0.85 * k, 12), 0x1f4a38, x, y, z, 0, i).add('matte', new THREE.ConeGeometry(r * 0.72, 0.6 * k, 12), 0xe6efff, x, y + 0.15 * k, z, 0, i); } }
+  P.box('matte', 0x5d4330, 1.45, 0, -2.6, 0.07, 1.25, 0.07); P.board = [1.45, 1.5, -2.55, 0.85, -0.55]; P.rect = [-5.5, -10, 5.5, 0.1];
+  const S = new Place(); S.add('matte', sph(0.36, 20, 14), 0xf2f6ff, 0, 0.3, 0).add('matte', sph(0.26, 20, 14), 0xf2f6ff, 0, 0.8, 0).add('matte', sph(0.18, 20, 14), 0xf2f6ff, 0, 1.17, 0).add('matte', new THREE.ConeGeometry(0.03, 0.2, 10), 0xff7a1a, 0, 1.17, 0.25, PI / 2).add('matte', cyl(0.2, 0.2, 0.02, 20), 0x1a1a1e, 0, 1.31, 0).add('matte', cyl(0.13, 0.14, 0.2, 20), 0x1a1a1e, 0, 1.41, 0).add('matte', new THREE.TorusGeometry(0.17, 0.04, 8, 20), 0xc02a2a, 0, 1.01, 0, PI / 2);
+  for (const [x, y, z] of [[-0.06, 1.22, 0.165], [0.06, 1.22, 0.165], [0, 0.85, 0.258], [0, 0.72, 0.248]]) S.add('matte', sph(0.02, 8, 6), 0x111111, x, y, z); S.build(); snowman = S.g; snowman.position.set(-1.5, 0, -3.0); snowman.rotation.y = 0.45; P.g.add(snowman); P.solid(-1.5, 0, -3.0, 0.5, 1.3, 0.5, 'man'); P.build();
+  const N = 420, a = new Float32Array(N * 3); for (let i = 0; i < N; i++) a.set([rnd(-6, 6), rnd(0, 5), rnd(-10, -0.3)], i * 3); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); flakes = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.035, map: soft, transparent: true, depthWrite: false })); flakes.frustumCulled = false; P.g.add(flakes);
+  const st = []; for (let i = 0; i < 350; i++) { const t = R() * 7, e = rnd(0.12, 1.4); st.push(Math.cos(t) * Math.cos(e) * 55, Math.sin(e) * 55, Math.sin(t) * Math.cos(e) * 55); } const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(st, 3)); P.g.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xdfe8ff, size: 2, sizeAttenuation: false }))); const moon = P.mesh(sph(2.2, 24, 16), new THREE.MeshBasicMaterial({ color: 0xf4f0dc }), -14, 26, -42); moon.frustumCulled = false;
+}
+const GAGS = ['kast', 'dames', 'kat', 'vaten', 'muur'];
+
+/* ---------- botsingen ---------- */
+let cBoxes = [], cTris = [], rects = [];
+const roomOpen = r => doors.some(d => d.room === r && d.open > 0.03);
+function collect() {
+  cBoxes = [...bar.wBoxes, ...hall.wBoxes]; cTris = []; rects = [bar.wRect, hall.wRect];
+  for (const d of doors) { if (d.want < 0.5) cBoxes.push(d.box); else if (d.room) { cBoxes.push(...d.room.wBoxes); cTris.push(...d.room.wTris); rects.push(d.room.wRect); } }
+}
+const HIT = { t: 2, n: new V3(), p: new V3(), tag: '', box: null };
+function segHit(p, q) { // eerste raakpunt van het lijnstuk p→q, of null
+  const P = [p.x, p.y, p.z], D = [q.x - p.x, q.y - p.y, q.z - p.z]; HIT.t = 2; HIT.box = null;
+  for (const b of cBoxes) {
+    let t0 = -1, t1 = 1, ax = -1, sg = 0;
+    for (let k = 0; k < 3; k++) { if (Math.abs(D[k]) < 1e-9) { if (P[k] < b.a[k] || P[k] > b.b[k]) { t1 = -2; break; } continue; } let u = (b.a[k] - P[k]) / D[k], v = (b.b[k] - P[k]) / D[k], s = -1; if (u > v) { [u, v] = [v, u]; s = 1; } if (u > t0) { t0 = u; ax = k; sg = s; } if (v < t1) t1 = v; if (t0 > t1) break; }
+    if (t0 <= t1 && t0 >= 0 && ax >= 0 && t0 < HIT.t) { HIT.t = t0; HIT.n.set(ax === 0 ? sg : 0, ax === 1 ? sg : 0, ax === 2 ? sg : 0); HIT.tag = b.tag; HIT.box = b; }
+  }
+  for (const T of cTris) {
+    if (T.off) continue; const B = T.bb; let out = false; for (let k = 0; k < 3; k++) if (Math.max(P[k], P[k] + D[k]) < B[k] || Math.min(P[k], P[k] + D[k]) > B[k + 3]) { out = true; break; } if (out) continue; const a = T.p;
+    for (let i = 0; i < a.length; i += 9) {
+      const e1x = a[i + 3] - a[i], e1y = a[i + 4] - a[i + 1], e1z = a[i + 5] - a[i + 2], e2x = a[i + 6] - a[i], e2y = a[i + 7] - a[i + 1], e2z = a[i + 8] - a[i + 2], hx = D[1] * e2z - D[2] * e2y, hy = D[2] * e2x - D[0] * e2z, hz = D[0] * e2y - D[1] * e2x, det = e1x * hx + e1y * hy + e1z * hz; if (Math.abs(det) < 1e-12) continue;
+      const f = 1 / det, sx = P[0] - a[i], sy = P[1] - a[i + 1], sz = P[2] - a[i + 2], u = f * (sx * hx + sy * hy + sz * hz); if (u < 0 || u > 1) continue; const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = f * (D[0] * qx + D[1] * qy + D[2] * qz); if (v < 0 || u + v > 1) continue;
+      const t = f * (e2x * qx + e2y * qy + e2z * qz); if (t < 0 || t > 1 || t >= HIT.t) continue; HIT.t = t; HIT.tag = T.tag; HIT.box = null; HIT.n.set(e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x).normalize(); if (HIT.n.x * D[0] + HIT.n.y * D[1] + HIT.n.z * D[2] > 0) HIT.n.negate();
+    }
+  }
+  if (HIT.t > 1) return null; HIT.p.set(P[0] + D[0] * HIT.t, P[1] + D[1] * HIT.t, P[2] + D[2] * HIT.t); return HIT;
+}
+
+/* ---------- plasjes, spatten en de straal ---------- */
+const ND = 900, decal = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14), new THREE.MeshBasicMaterial({ map: soft, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), ND); decal.frustumCulled = false; scene.add(decal);
+const DEC = Array.from({ length: ND }, () => ({ s: 0, p: new V3(), q: new THREE.Quaternion(), tag: '', slide: 0 })); let di = 0; const M4 = new THREE.Matrix4(), ZM = new THREE.Matrix4().makeScale(0, 0, 0), sv = new V3(), FW = new V3(0, 0, 1), yel = new THREE.Color(0xe8c83a), snowY = new THREE.Color(0xf0d23c), tmpC = new THREE.Color();
+const setDec = i => { const d = DEC[i]; decal.setMatrixAt(i, d.s > 0 ? M4.compose(d.p, d.q, sv.set(d.s, d.s, d.s)) : ZM); decal.instanceMatrix.needsUpdate = true; };
+for (let i = 0; i < ND; i++) { setDec(i); decal.setColorAt(i, yel); }
+function clearDecals() { for (let i = 0; i < ND; i++) { DEC[i].s = 0; setDec(i); } }
+function addDecal(p, n, tag) {
+  const snow = tag === 'sneeuw', wet = tag === 'porselein' || tag === 'pot', max = snow ? 0.034 : wet ? 0.02 : 0.075; if (tag === 'water') return;
+  for (const d of DEC) if (d.s > 0 && d.tag === tag && d.p.distanceToSquared(p) < (snow ? 0.00022 : 0.0003)) { d.s = Math.min(max, d.s + 0.0016); d.dirty = true; return; }
+  const i = di; di = (di + 1) % ND; const d = DEC[i]; d.s = snow ? 0.02 : 0.011; d.p.copy(p).addScaledVector(n, 0.0015 + R() * 0.0015); d.q.setFromUnitVectors(FW, n); d.tag = tag; d.slide = wet || tag === 'bak' || tag === 'wall' || tag === 'rand' ? 1 : 0; setDec(i); decal.setColorAt(i, snow ? snowY : tmpC.copy(yel).lerp(new THREE.Color(0xfff6c8), 1 - G.gold)); decal.instanceColor.needsUpdate = true;
+}
+const NS = 160, SPL = Array.from({ length: NS }, () => ({ l: 0, p: new V3(0, -9, 0), v: new V3() })), spA = new Float32Array(NS * 3).fill(-9), spG = new THREE.BufferGeometry(); spG.setAttribute('position', new THREE.BufferAttribute(spA, 3)); const spray = new THREE.Points(spG, new THREE.PointsMaterial({ color: 0xffe98a, size: 0.012, map: soft, transparent: true, depthWrite: false, opacity: 0.9 })); spray.frustumCulled = false; scene.add(spray); let si = 0;
+function splash(p, n, k = 1) { const s = SPL[si = (si + 1) % NS]; s.l = 0.35; s.p.copy(p).addScaledVector(n, 0.004); s.v.copy(n).multiplyScalar(rnd(0.3, 0.9) * k).add(sv.set(rnd(-0.5, 0.5), rnd(0, 0.6), rnd(-0.5, 0.5)).multiplyScalar(k)); }
+const NR = 170, SD = 6, stP = new Float32Array(NR * SD * 3), stN = new Float32Array(NR * SD * 3), stG = new THREE.BufferGeometry(); { const ix = []; for (let i = 0; i < NR - 1; i++) for (let j = 0; j < SD; j++) { const a = i * SD + j, b = i * SD + (j + 1) % SD; ix.push(a, b, b + SD, a, b + SD, a + SD); } stG.setIndex(ix); stG.setAttribute('position', new THREE.BufferAttribute(stP, 3).setUsage(THREE.DynamicDrawUsage)); stG.setAttribute('normal', new THREE.BufferAttribute(stN, 3).setUsage(THREE.DynamicDrawUsage)); }
+const stM = new THREE.MeshStandardMaterial({ color: 0xffe066, roughness: 0.08, transparent: true, opacity: 0.85, envMapIntensity: 1.3, emissive: 0x5a4408 }), streamMesh = new THREE.Mesh(stG, stM); streamMesh.frustumCulled = false; scene.add(streamMesh);
+const drops = []; let emitAcc = 0, lastO = new V3(), lastHit = { tag: '', t: 0, p: new V3() };
+const ta = new V3(), tb = new V3(), tc = new V3(), qv = new V3();
+function emit(dt, o, d, flow) {
+  const RATE = 130, v = lerp(CFG.vMin, CFG.vMax, flow); if (!drops.length || drops[0].age > 0.05) lastO.copy(o); emitAcc += dt * RATE; const n = Math.floor(emitAcc); emitAcc -= n;
+  for (let i = 0; i < n; i++) { const f = (i + 1) / n, back = (1 - f) * dt, p = new V3().lerpVectors(lastO, o, f), vel = d.clone().multiplyScalar(v * rnd(0.985, 1.015)).add(sv.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(0.022)); p.addScaledVector(vel, back); drops.unshift({ p, v: vel, age: back, r: (0.0032 + 0.0022 * flow) * rnd(0.85, 1.2), brk: i === 0 && !emit.on }); if (i === 0) emit.on = true; } lastO.copy(o); if (drops.length > NR) drops.length = NR;
+}
+function stepStream(dt) {
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const s = drops[i]; qv.copy(s.p).addScaledVector(s.v, dt); qv.y -= 4.9 * dt * dt; s.v.y -= 9.8 * dt; const h = segHit(s.p, qv); s.age += dt;
+    if (h) { if (i > 0) drops[i - 1].brkOld = true; drops.splice(i, 1); onHit(h, s); continue; } s.p.copy(qv); if (s.p.y < -2 || s.age > 3) drops.splice(i, 1);
+  }
+  const n = Math.min(drops.length, NR);
+  for (let i = 0; i < n; i++) {
+    const s = drops[i], a = drops[Math.max(0, i - 1)], b = drops[Math.min(n - 1, i + 1)]; ta.copy(b.p).sub(a.p); const gap = (i > 0 && a.p.distanceTo(s.p) > 0.16) || (i < n - 1 && b.p.distanceTo(s.p) > 0.16); if (ta.lengthSq() < 1e-9) ta.copy(s.v); ta.normalize(); tb.crossVectors(ta, Math.abs(ta.y) > 0.95 ? FW : UP).normalize(); tc.crossVectors(ta, tb);
+    const wob = sm(0.09, 0.34, s.age), r = gap || i === 0 && s.age > 0.05 || i === n - 1 ? 0 : s.r * (1 + wob * (Math.sin(s.age * 90 + s.r * 9e4) * 0.75));
+    for (let j = 0; j < SD; j++) { const c = Math.cos(j / SD * PI * 2), e = Math.sin(j / SD * PI * 2), k = (i * SD + j) * 3; for (let q = 0; q < 3; q++) { const nn = tb.getComponent(q) * c + tc.getComponent(q) * e; stN[k + q] = nn; stP[k + q] = s.p.getComponent(q) + nn * r; } }
+  } stG.setDrawRange(0, Math.max(0, n - 1) * SD * 6); stG.attributes.position.needsUpdate = stG.attributes.normal.needsUpdate = true;
+  let any = false; for (const s of SPL) if (s.l > 0) { s.l -= dt; s.v.y -= 7 * dt; s.p.addScaledVector(s.v, dt); if (s.l <= 0) s.p.y = -9; any = true; } if (any) { SPL.forEach((s, i) => { spA[i * 3] = s.p.x; spA[i * 3 + 1] = s.p.y; spA[i * 3 + 2] = s.p.z; }); spG.attributes.position.needsUpdate = true; }
+  for (let i = 0; i < ND; i++) { const d = DEC[i]; if (d.s <= 0) continue; if (d.slide) { d.p.y -= dt * 0.012; d.s -= dt * (d.tag === 'porselein' || d.tag === 'pot' ? 0.012 : 0.0025); if (d.s < 0.002) d.s = 0; setDec(i); } else if (d.dirty) { d.dirty = false; setDec(i); } }
+}
+
+/* ---------- spelstand ---------- */
+const best = (() => { try { return JSON.parse(localStorage.getItem('hoge-nood') || '{}') || {}; } catch (e) { return {}; } })();
+const G = { mode: 'avond', round: 0, level: 'vlieg', phase: 'drink', bladder: 0, drunk: 0, beers: 0, waters: 0, gold: 0.6, total: 0, log: [], pts: 0, inn: 0, out: 0, wrong: 0, hunt: 0, found: false, shoes: 0, wet: 0, shake: 0, bonus: {}, t: 0, naughty: false, smash: 0, hits: 0, touched: false, fails: 0 };
+const mult = () => 1 + Math.round(G.drunk * 2) / 10;
+const toast = new Panel(0.62, 0.17, 768, { front: true, r: 44 }); toast.m.visible = false; let toastT = 0;
+function say(a, b = '', t = 3.2) { toast.show(b ? [[a, 50, '#ffd23f', 1], [b, 34]] : [[a, 46, '#ffd23f', 1]]); toastT = t; if (!toast.m.visible) placeToast(1); toast.m.visible = true; }
+const board = new Panel(1, 0.62, 768, { bg: '#10160f', edge: '#8a8f86', lw: 14, r: 18, bs: 32 });
+const room = () => rooms[G.level], roundScore = () => Math.max(0, Math.round(G.pts * mult() + neat() * 2 + (G.found ? Math.max(0, 100 - G.wrong * 15 - Math.floor(G.hunt)) : 0) + Object.values(G.bonus).reduce((a, b) => a + b, 0) - G.wet * 50 - G.shoes * 25));
+const neat = () => { const t = G.inn + G.out; if (t < 20) return 0; const f = Math.round(G.inn / t * 100); return G.level === 'pot' && G.naughty ? 100 - f : f; };
+function gerard(a, b) { bubble.show([[a, 48, '#3a1e08', 1], ...(b ? [[b, 38, '#5b3a1c']] : [])]); }
+function setMode(m) { G.mode = m; G.smash = 0; bottles.forEach((f, i) => { if (!f.ok) { f.ok = true; setBottle(i); } }); G.round = 0; G.total = 0; G.log = []; G.drunk = 0; startRound(m === 'avond' ? EVENING[0] : m); }
+function drawChalk() {
+  const L = G.phase === 'final' ? [['De rekening', 62, '#fff', 1], ...G.log.map(l => [LEVELS[l[0]] + ': ' + l[1], 40, '#e8f0dc']), ['Totaal: ' + G.total, 60, '#ffd23f', 1], ...(G.smash ? [['Kapotte flessen: ' + G.smash, 32, '#e8f0dc']] : []), [rank(), 36, '#ffb0c0']]
+    : [['Vanavond', 62, '#fff', 1], [G.mode === 'avond' ? `Ronde ${G.round + 1} van 4: ${LEVELS[G.level]}` : 'Oefenen: ' + LEVELS[G.level], 42, '#ffd23f', 1], ['Bier: meer punten, slechter mikken', 32, '#e8f0dc'], ['Water: ontnuchtert', 32, '#e8f0dc'], ['Record: ' + (best.avond || 0), 34, '#b8d0b8']];
+  chalk.show(L, [{ t: 'Avondje uit', on: G.mode === 'avond', fn: () => setMode('avond') }, ...EVENING.map(k => ({ t: LEVELS[k], on: G.mode === k, fn: () => setMode(k) }))]);
+}
+const rank = () => G.total > 5200 ? 'Sluipschutter van het sanitair' : G.total > 3600 ? 'Severine is onder de indruk' : G.total > 2200 ? 'Gewoon een man, dus' : G.total > 1000 ? 'De dweil staat in de kast' : 'Volgende keer zittend';
+function startRound(level) {
+  Object.assign(G, { level, phase: 'drink', bladder: 0.05, pts: 0, inn: 0, out: 0, wrong: 0, hunt: 0, found: false, shoes: 0, wet: 0, shake: 0, bonus: {}, t: 0, hits: 0, beers: 0, waters: 0, touched: false, dirty: 0 });
+  drops.length = 0; clearDecals(); for (const h of hands) h.paper.visible = false; for (const d of doors) { d.want = d.open = 0; d.lock = ''; d.leaf.rotation.y = 0; d.room = null; d.seen = false; d.gagT = 0; }
+  for (const k in rooms) { rooms[k].g.visible = false; if (rooms[k].anim) rooms[k].anim(0); }
+  const names = [...PLATES].sort(() => R() - 0.5), list = [...GAGS, level === 'sneeuw' ? null : level].sort(() => R() - 0.5);
+  if (level !== 'sneeuw' && list.indexOf(level) < 2) { const i = list.indexOf(level), j = 2 + Math.floor(R() * 4); [list[i], list[j]] = [list[j], list[i]]; } // niet vlak naast de ingang
+  side.forEach((d, i) => { d.plate.material = plateMat(names[i]); const k = list[i]; if (k) { d.room = rooms[k].put(d.x + Math.sign(d.x) * 0.05 * 0, d.z, SLOTS[i][2]); } else { d.lock = 'Op slot. Er kreunt iemand.'; d.snd = 'groan'; } });
+  endDoor.plate.material = plateMat(level === 'sneeuw' ? 'TUIN' : 'NOODUITGANG'); if (level === 'sneeuw') endDoor.room = rooms.sneeuw.put(0, HZ[1], PI); else { endDoor.lock = 'Op slot. En buiten vriest het.'; endDoor.snd = 'locked'; }
+  barDoor.lock = 'Eerst drinken!'; G.src = level === 'sneeuw' ? endDoor : side[list.indexOf(level)]; snowman.scale.setScalar(1); G.man = 1;
+  if (level === 'pot') { const P = rooms.pot; P.seatUp = false; P.seatA = 0; seatTris(); P.wantT = 0; nextRing(); }
+  if (level === 'sneeuw') { G.fig = 0; setFigure(0); } if (level === 'vlieg') { fly.i = 1; fly.x = 0; fly.y = 0.86; fly.hp = 1; fly.n = 0; fly.t = 0; fly.air = 0; } if (level === 'voetbal') resetBall();
+  collect(); resetGlasses(); placeBoard(); placePlayer(0, 0, 0); drawChalk();
+  gerard(pick(['Goeienavond! Wat zal het zijn?', 'Dorst? Tast toe.', 'Van het huis. Drink op.']), 'Drink tot je echt moet. De wc is achter jou.');
+}
+function nextRound() {
+  const s = roundScore(); if (G.mode === 'avond') { G.log.push([G.level, s]); G.total += s; if (G.round < 3) { G.round++; fadeTo(() => startRound(EVENING[G.round])); return; }
+    fadeTo(() => { const L = G.log, T = G.total; startRound('vlieg'); G.log = L; G.total = T; G.phase = 'final'; if (T > (best.avond || 0)) { best.avond = T; try { localStorage.setItem('hoge-nood', JSON.stringify(best)); } catch (e) {} } sfx.win(); drawChalk(); gerard('Laatste ronde!', rank() + '. Kies op het bord.'); }); return; }
+  fadeTo(() => startRound(G.level));
+}
+function placeBoard(front) {
+  const P = room(), b = P.board; board.m.visible = true; if (front) { const f = bodyF, h = head.p; board.m.position.set(h.x + f.x * 1.15, 1.45, h.z + f.z * 1.15); board.m.rotation.set(0, Math.atan2(-f.x, -f.z), 0); board.m.scale.setScalar(0.85); return; }
+  board.m.position.copy(P.world(b[0], b[1], b[2])); board.m.rotation.set(0, P.g.rotation.y + (b[4] || 0), 0); board.m.scale.setScalar(b[3]);
+}
+const DESC = { vlieg: ['MIK OP DE VLIEG', () => fly.n + ' geraakt'], voetbal: ['PLAS DE BAL IN DE GOAL', () => ball.goals + ' goals'], sneeuw: ['TEKEN HET NA', () => FIGS[G.fig % FIGS.length].n + ' ' + figPct() + '%'] };
+function drawBoard() {
+  if (G.phase === 'done' || G.phase === 'shake') {
+    if (G.phase === 'shake') { board.show([['NOG EVEN SCHUDDEN', 58, '#ffd23f', 1], [desk ? 'Tik een paar keer op spatie' : 'Schud met je hand ter hoogte van je gulp', 36], ['●'.repeat(Math.min(5, G.shake)) + '○'.repeat(Math.max(0, 5 - G.shake)), 60, '#ffe98a']]); return; }
+    const g = { vlieg: 'Vliegen: ' + fly.n, voetbal: 'Goals: ' + ball.goals, pot: (G.naughty ? 'Stoute' : 'Brave') + ' doelen: ' + G.hits, sneeuw: 'Tekeningen: ' + G.hits }[G.level], bn = Object.keys(G.bonus);
+    board.show([[roundScore() + ' punten', 70, '#ffd23f', 1], [`${g}  ·  ${G.naughty && G.level === 'pot' ? 'schade' : 'netheid'} ${neat()}%  ·  alcohol ×${mult().toFixed(1).replace('.', ',')}`, 32], [[G.found ? `gevonden in ${Math.round(G.hunt)} s` : 'wc niet gevonden', G.shoes ? 'natte schoenen' : '', G.wet ? 'natte broek' : ''].filter(Boolean).join('  ·  '), 30, '#cfd8c4'], ['Bonus: ' + (bn.length ? bn.join(', ') : G.level === 'sneeuw' ? 'geen' : 'nog niets. Spoel door, was je handen' + (G.level === 'pot' ? ', bril omlaag' : '')), 30, '#a8e0a0']], [{ t: G.mode === 'avond' ? (G.round < 3 ? 'Terug naar de toog' : 'De rekening') : 'Nog eens', on: true, fn: nextRound }]); return;
+  }
+  const bl = '█'.repeat(Math.round(clamp(G.bladder, 0, 1) * 14)).padEnd(14, '░');
+  if (G.level === 'pot') board.show([[G.naughty ? 'STOUT: ERNAAST!' : 'BRAAF: IN DE POT', 58, G.naughty ? '#ff8a70' : '#a8e0a0', 1], [`Doelen ${G.hits}  ·  ${Math.round(G.pts * mult())} p`, 42], ['Blaas ' + bl, 32, '#ffe98a']], [{ t: 'Braaf', on: !G.naughty, fn: () => setNaughty(false) }, { t: 'Stout', on: G.naughty, fn: () => setNaughty(true) }]);
+  else board.show([[DESC[G.level][0], 56, '#ffd23f', 1], [DESC[G.level][1]() + `  ·  ${Math.round(G.pts * mult())} p`, 44], ['Blaas ' + bl, 32, '#ffe98a']]);
+}
+function setNaughty(v) { if (G.naughty === v) return; G.naughty = v; if (G.phase !== 'done') { G.pts = 0; G.hits = 0; G.inn = G.out = 0; } nextRing(); }
+function score(p, txt) { G.pts += p; if (txt) say(txt, '', 1.3); }
+function bonus(k, p) { if (G.bonus[k] || (G.phase !== 'done' && G.phase !== 'shake')) return false; G.bonus[k] = p; sfx.good(); return true; }
+
+/* ---------- de vlieg ---------- */
+const flyM = (() => { const P = new Place(); P.add('matte', new THREE.SphereGeometry(0.008, 10, 8).scale(0.8, 1.25, 0.75), 0x15151a).add('matte', sph(0.0055, 10, 8), 0x202028, 0, 0.0115, 0.001); for (const s of [-1, 1]) { P.add('gloss', sph(0.0026, 8, 6), 0xc02a1a, s * 0.0036, 0.0135, 0.003).add('gloss', new THREE.SphereGeometry(0.0075, 8, 6).scale(0.55, 1.25, 0.1), 0xb8c8d8, s * 0.0065, -0.004, 0.0065, 0, 0, s * 0.45); for (let i = 0; i < 3; i++) P.add('matte', cyl(0.0006, 0.0006, 0.013, 4), 0x111111, s * 0.0095, -0.005 + i * 0.005, 0, 0, 0, s * (1.2 + i * 0.35)); } P.build(); P.g.scale.setScalar(1.9); return P.g; })(); scene.remove(flyM); rooms.vlieg.g.add(flyM);
+const fly = { i: 1, x: 0, y: 0.86, n: 0, hp: 1, t: 0, air: 0, fx: new V3(), tx: new V3() }; const fn = new V3();
+function flySpot() { const u = room().ur[fly.i]; return new V3(u.cx + fly.x, fly.y, u.z0 + u.z(u.cx + fly.x, fly.y) + 0.012); }
+function stepFly(dt) {
+  const u = rooms.vlieg.ur[fly.i]; fly.t += dt;
+  if (fly.air > 0) { fly.air -= dt; const k = 1 - Math.max(0, fly.air) / 0.8; flyM.position.lerpVectors(fly.fx, fly.tx, sm(0, 1, k)); flyM.position.z += Math.sin(k * PI) * 0.25; flyM.position.x += Math.sin(fly.t * 26) * 0.025 * Math.sin(k * PI); return; }
+  if (fly.n >= 2) { const sp = Math.min(0.09, 0.02 + fly.n * 0.008), a = Math.sin(fly.t * 0.9) * 2 + fly.n; fly.x += Math.cos(a) * sp * dt; fly.y += Math.sin(a * 1.3) * sp * dt; fly.x = clamp(fly.x, -0.09, 0.09); fly.y = clamp(fly.y, 0.78, 1.08); }
+  flyM.position.copy(flySpot()); u.n(u.cx + fly.x, fly.y, fn); flyM.quaternion.setFromUnitVectors(FW, fn); flyM.rotateZ(Math.sin(fly.t * 0.7) * 0.5 + (fly.hp < 1 ? Math.sin(fly.t * 60) * 0.15 : 0)); if (fly.hp < 1) fly.hp = Math.min(1, fly.hp + dt * 0.12);
+}
+function hitFly(p) {
+  if (fly.air > 0) return; const w = rooms.vlieg.g.localToWorld(flyM.position.clone()); if (w.distanceTo(p) > 0.034) return; fly.hp -= 0.018 * Math.max(0.5, 1 - fly.n * 0.05); if (R() < 0.05) sfx.buzz();
+  if (fly.hp <= 0) { fly.n++; score(100, pick(['Raak! +100', 'Bzzzt! +100', 'Voltreffer! +100'])); sfx.good(); sfx.buzz(); buzzAll(0.7, 90); fly.hp = 1; fly.fx.copy(flyM.position); if (fly.n >= 3 && fly.n % 2) fly.i = pick([0, 1, 2].filter(i => i !== fly.i)); fly.x = rnd(-0.09, 0.09); fly.y = rnd(0.78, 1.05); fly.tx.copy(flySpot()); fly.air = 0.8; if (fly.n === 2) say('Hij leeft!', 'De sticker was geen sticker', 2.5); }
+}
+/* ---------- voetbal: de bal rolt over het porselein ---------- */
+const ball = { x: 0, y: 0.8, vx: 0, vy: 0, goals: 0, t: 0, gx: 0, gy: 1.2 };
+function resetBall(keep) { if (!keep) { ball.goals = 0; ball.t = 0; } ball.x = rnd(-0.05, 0.05); ball.y = 0.8; ball.vx = ball.vy = 0; }
+function stepBall(dt) {
+  const P = rooms.voetbal, u = P.ur[0]; ball.t += dt; ball.vy -= 0.55 * dt; const f = Math.exp(-dt * 1.4); ball.vx *= f; ball.vy *= f; ball.vx -= ball.x * dt * 0.5; const ox = ball.x, oy = ball.y; ball.x += ball.vx * dt; ball.y += ball.vy * dt;
+  const a = ball.x / (u.W * 0.74), b = (ball.y - u.cy) / (u.H * 0.74), r = Math.hypot(a, b); if (r > 1) { const nx = a / r / u.W, ny = b / r / u.H, l = Math.hypot(nx, ny), X = nx / l, Y = ny / l, d = ball.vx * X + ball.vy * Y; if (d > 0) { ball.vx -= 1.5 * d * X; ball.vy -= 1.5 * d * Y; } ball.x /= r; ball.y = u.cy + (ball.y - u.cy) / r; }
+  const lo = u.cy - u.H * 0.4; if (ball.y < lo) { ball.y = lo; if (ball.vy < 0) ball.vy *= -0.3; } ball.gy = u.cy + 0.13; ball.gx = Math.sin(ball.t * (0.5 + ball.goals * 0.12)) * Math.min(0.09, 0.03 + ball.goals * 0.02);
+  P.ball.position.set(ball.x, ball.y, u.z0 + u.z(ball.x, ball.y) + 0.026); P.ball.rotation.x -= (ball.y - oy) / 0.026; P.ball.rotation.y += (ball.x - ox) / 0.026; P.goal.position.set(ball.gx, ball.gy, u.z0 + u.z(ball.gx, ball.gy)); 
+  if (Math.abs(ball.x - ball.gx) < 0.05 && Math.abs(ball.y - ball.gy) < 0.03) { ball.goals++; score(200, pick(['GOAAAL! +200', 'In de kruising! +200', 'Doelpunt! +200'])); sfx.crowd(); buzzAll(0.8, 120); resetBall(true); }
+}
+function hitBall(p) { const P = rooms.voetbal, l = P.g.worldToLocal(p.clone()), dx = ball.x - l.x, dy = ball.y - l.y, d = Math.hypot(dx, dy); if (d > 0.055) return; const k = 0.019 * (1 - d / 0.075); ball.vx += dx / 0.03 * k * 0.8; ball.vy += k * 1.1 + Math.max(-0.3, dy / 0.03) * k * 0.6; }
+/* ---------- de pot: ringen in of net naast ---------- */
+const ring = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, map: tex(128, 128, x => { for (const [r, c] of [[60, '#e02a1e'], [44, '#fff'], [28, '#e02a1e'], [12, '#fff']]) { x.fillStyle = c; x.beginPath(); x.arc(64, 64, r, 0, 7); x.fill(); } }, false) })); ring.renderOrder = 8; rooms.pot.g.add(ring); let rg = null, rgHp = 1;
+function nextRing() { const L = G.naughty ? rooms.pot.bad : rooms.pot.good; let n; do n = pick(L); while (n === rg); if (G.naughty && rooms.pot.seatUp) while (n === rg || (n.p[1] > 0.43 && n.p[1] < 0.45)) n = pick(L); rg = n; rgHp = 1; ring.position.set(...n.p); }
+function hitRing(p) { if (!rg) return; if (rooms.pot.world(...rg.p).distanceTo(p) > rg.r) return; rgHp -= 0.009; if (rgHp <= 0) { G.hits++; score(100, G.naughty ? pick(['Schandalig! +100', 'Dat hoort daar niet! +100', 'Wie kuist dat op? +100']) : pick(['Netjes! +100', 'Zo hoort het! +100', 'Vakwerk! +100'])); sfx.good(); buzzAll(0.6, 80); nextRing(); } }
+function seatTris() { const P = rooms.pot; P.hinge.rotation.x = -P.seatA * 1.62; if (!P.wTris) return; P.g.updateMatrixWorld(true); const t = worldTris({ tag: 'bril', p: P.seatGeo.attributes.position.array }, P.hinge.matrixWorld); P.wTris = P.wTris.filter(x => x.tag !== 'bril'); P.wTris.push(t); collect(); }
+function toggleSeat() { const P = rooms.pot; P.seatUp = !P.seatUp; hiss(0.05, 700, 0.3); if (P.seatUp) { for (const d of DEC) if (d.tag === 'bril') { d.s = 0; d.dirty = true; } DEC.forEach((d, i) => { if (d.dirty) setDec(i); }); delete G.bonus['bril omlaag']; G.touched = true; if (G.naughty) nextRing(); } else if (G.touched && bonus('bril omlaag', 75)) say('Bril omlaag', 'Severine is trots. +75'); }
+function flush() { if (G.flushT > 0) return; G.flushT = 3; sfx.flush(); buzzAll(0.4, 300); if (bonus('doorgespoeld', 50)) say('Doorgespoeld', '+50'); }
+function wash(w) { if (AC) { at(A.one, w || head.p); A.tap.g.setTargetAtTime(0.25, AC.currentTime, 0.05); A.tap.g.setTargetAtTime(0, AC.currentTime + 1.6, 0.1); } if (bonus('handen gewassen', 50)) say('Handen gewassen', 'Dat doet niet iedereen. +50'); }
+function takePaper(h) { const H = h || hands[1]; H.paper.visible = true; H.paperT = 25; sfx.hop(); say('Wc-papier', desk ? 'Kijk naar de plasjes om te vegen' : 'Veeg over de plasjes'); }
+function wipe(p, r) { let n = 0; DEC.forEach((d, i) => { if (d.s > 0 && d.p.distanceTo(p) < r) { d.s = 0; setDec(i); n++; } }); if (n) { G.dirty = (G.dirty || 0) + n; hiss(0.05, 2400, 0.05); const left = DEC.filter(d => d.s > 0 && !['porselein', 'pot'].includes(d.tag)).length; if (left === 0 && G.dirty > 8 && bonus('opgekuist', 75)) say('Alles proper!', '+75'); } }
+/* ---------- sneeuw: teken de figuur na ---------- */
+const poly = (pts, n) => { const L = [], s = 0.045; for (let i = 0; i < pts.length - 1; i++) { const [a, b] = pts[i], [c, d] = pts[i + 1], k = Math.max(1, Math.round(Math.hypot(c - a, d - b) / s)); for (let j = 0; j < k; j++) L.push([lerp(a, c, j / k), lerp(b, d, j / k)]); } return L; }, curve = (f, n) => poly(Array.from({ length: n + 1 }, (_, i) => f(i / n)));
+const FIGS = [
+  { n: 'Hart', p: curve(t => { const a = t * PI * 2; return [0.024 * 16 * Math.sin(a) ** 3, 0.024 * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a))]; }, 60) },
+  { n: 'De S van Severine', p: curve(t => t < 0.5 ? [0.2 * Math.cos(0.5 + t * 2 * 4.2), 0.2 + 0.2 * Math.sin(0.5 + t * 2 * 4.2)] : [-0.2 * Math.cos(0.5 + (1 - t) * 2 * 4.2), -0.2 - 0.2 * Math.sin(0.5 + (1 - t) * 2 * 4.2)], 50) },
+  { n: 'Lachebek', p: [...curve(t => [0.36 * Math.cos(t * 2 * PI), 0.36 * Math.sin(t * 2 * PI)], 40), ...curve(t => [0.2 * Math.cos(PI + t * PI), -0.04 + 0.2 * Math.sin(PI + t * PI)], 14), [-0.12, 0.12], [0.12, 0.12]] },
+  { n: 'Ster', p: poly(Array.from({ length: 11 }, (_, i) => { const a = PI / 2 + i * PI / 5, r = i % 2 ? 0.17 : 0.4; return [Math.cos(a) * r, Math.sin(a) * r]; })) },
+];
+const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.014, 10).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: 0xd02a5a }), 120); dots.frustumCulled = false; rooms.sneeuw.g.add(dots); let figP = [], figN = 0;
+function setFigure(i) { G.fig = i; const f = FIGS[i % FIGS.length]; figP = f.p.map(p => ({ x: p[0], z: -1.85 - p[1], ok: false })); figN = 0; for (let k = 0; k < 120; k++) dots.setMatrixAt(k, figP[k] ? M4.makeTranslation(figP[k].x, 0.004, figP[k].z) : ZM); dots.instanceMatrix.needsUpdate = true; }
+const figPct = () => Math.round(figN / figP.length * 100);
+function hitSnow(p) {
+  const l = rooms.sneeuw.g.worldToLocal(p.clone()); let near = false; figP.forEach((q, i) => { const d = Math.hypot(q.x - l.x, q.z - l.z); if (d < 0.09) near = true; if (!q.ok && d < 0.05) { q.ok = true; figN++; G.pts += 4; dots.setMatrixAt(i, ZM); dots.instanceMatrix.needsUpdate = true; tone(500 + figN * 9, 0.06, 'triangle', 0.05); } });
+  if (near) G.inn++; else G.out++; if (figN >= figP.length * 0.92) { G.hits++; score(150, 'Kunst! +150'); sfx.win(); for (const d of DEC) if (d.s > 0) d.s = 0; DEC.forEach((d, i) => setDec(i)); setFigure(G.fig + 1); }
+}
+/* ---------- een druppel raakt iets ---------- */
+let naagT = 0;
+function onHit(h, s) {
+  const { p, n, tag } = h; lastHit.tag = tag; lastHit.t = 0.12; lastHit.p.copy(p); addDecal(p, n, tag); if (R() < 0.35) splash(p, n, tag === 'water' ? 1.1 : tag === 'sneeuw' ? 0.3 : 0.8);
+  if (G.phase === 'done' || G.phase === 'shake') return; if (!G.found) { G.out++; scold(tag); return; }
+  if (tag === 'man') { G.man = Math.max(0.35, G.man - 0.0012); snowman.scale.set(1 + (1 - G.man) * 0.5, G.man, 1 + (1 - G.man) * 0.5); G.out++; if (R() < 0.004) say('De sneeuwman kijkt gekwetst', '', 2); return; }
+  if (tag === 'eend' && R() < 0.02) sfx.quack();
+  if ((tag === 'floor' || tag === 'sneeuw') && Math.hypot(p.x - feet.x, p.z - feet.z) < 0.17) { G.shoeN = (G.shoeN || 0) + 1; if (G.shoeN > 45) { G.shoeN = 0; if (!G.shoes) say('Je schoenen!', 'Knijp harder of richt verder. -25', 2.5); G.shoes = 1; } }
+  if (G.level === 'vlieg') { hitFly(p); tag === 'porselein' ? G.inn++ : G.out++; } else if (G.level === 'voetbal') { hitBall(p); tag === 'porselein' ? G.inn++ : G.out++; } else if (G.level === 'pot') { hitRing(p); tag === 'water' || tag === 'pot' ? G.inn++ : G.out++; if (!G.naughty && tag === 'bril' && R() < 0.006 && toastT <= 0) say('Op de bril!', 'Doe hem omhoog, of kies Stout', 2); } else hitSnow(p);
+}
+function scold(tag) { if (naagT > 0) return; naagT = 5; sfx.bad(); say(head.p.z < 2.5 ? 'Niet in het café!' : pick(['Niet in de gang!', 'Dat ziet iemand!', 'De dweil hangt in de kast']), 'Zoek de wc', 2.5); }
+
+/* ---------- glazen ---------- */
+const glasses = [], gPts = { bier: [[0.0, 0], [0.028, 0], [0.03, 0.01], [0.028, 0.02], [0.036, 0.13], [0.0365, 0.132], [0.0345, 0.13], [0.0265, 0.024], [0, 0.022]], water: [[0, 0], [0.03, 0], [0.034, 0.11], [0.0325, 0.11], [0.0285, 0.01], [0, 0.01]] };
+const glassM = new THREE.MeshStandardMaterial({ color: 0xdff0f4, roughness: 0.05, transparent: true, opacity: 0.28, envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false });
+function makeGlass(kind, hx) {
+  const g = new THREE.Group(), h = kind === 'bier' ? 0.1 : 0.085, b = kind === 'bier' ? 0.024 : 0.012, r0 = 0.027, r1 = kind === 'bier' ? 0.034 : 0.032, L = new THREE.Group(); L.position.y = b;
+  const liq = new THREE.Mesh(cyl(r1, r0, h, 20).translate(0, h / 2, 0), new THREE.MeshStandardMaterial(kind === 'bier' ? { color: 0xe8a01c, roughness: 0.15, emissive: 0x6a3a00, transparent: true, opacity: 0.93 } : { color: 0x9fd4ea, roughness: 0.05, transparent: true, opacity: 0.5 })); L.add(liq); g.add(L); let foam = null; if (kind === 'bier') { foam = new THREE.Mesh(new THREE.SphereGeometry(0.034, 18, 8).scale(1, 0.4, 1), new THREE.MeshStandardMaterial({ color: 0xfff6e0, roughness: 0.9 })); g.add(foam); }
+  const gl = new THREE.Mesh(lathe(gPts[kind], 24), glassM); gl.renderOrder = 3; g.add(gl); scene.add(g); const o = { g, kind, hx, L, foam, h, b, lv: 1, held: null, st: 'in', t: 0, vel: new V3(), spin: new V3() }; glasses.push(o); return o;
+}
+for (const [k, x] of [['bier', -0.42], ['bier', -0.2], ['water', 0.2], ['water', 0.42]]) makeGlass(k, x);
+function resetGlasses() { glasses.forEach((g, i) => newGlass(g, i * 0.15)); }
+function newGlass(g, d = 0) { g.held = null; g.lv = 1; g.st = 'in'; g.t = -d; g.g.quaternion.identity(); g.g.visible = true; g.g.position.set(g.hx < 0 ? -2.2 : 2.2, 1.05, -0.74); setLv(g); }
+function setLv(g) { g.L.scale.set(1, Math.max(0.001, g.lv), 1); g.L.visible = g.lv > 0.01; if (g.foam) { g.foam.position.y = g.b + g.h * g.lv + 0.003; g.foam.visible = g.lv > 0.06; } }
+function sip(g, dt) {
+  if (g.lv <= 0) return; const was = g.lv; g.lv = Math.max(0, g.lv - dt / 1.9); setLv(g); g.gl = (g.gl || 0) - dt; if (g.gl <= 0) { g.gl = 0.27; sfx.glug(); }
+  G.bladder = Math.min(1.12, G.bladder + (was - g.lv) * CFG[g.kind === 'bier' ? 'beer' : 'water']);
+  if (g.lv <= 0) { if (g.kind === 'bier') { G.beers++; G.drunk = Math.min(5, G.drunk + 1); setTimeout(sfx.burp, 350); } else { G.waters++; G.drunk = Math.max(0, G.drunk - 0.7); } G.gold = clamp(0.35 + G.beers * 0.25 - G.waters * 0.2, 0.05, 1); stM.color.set(0xfff8da).lerp(new THREE.Color(0xffd42a), G.gold); stM.opacity = lerp(0.5, 0.88, G.gold);
+    if (G.phase === 'final') return; if (G.bladder >= CFG.need && barDoor.lock) { barDoor.lock = ''; gerard('Ik zie het aan je benen.', 'Draai je om: de deur naar de wc is open.'); say('Je moet!', 'De deur achter jou is open. Trigger = stappen', 5); sfx.good(); } else if (G.bladder < CFG.need) gerard(g.kind === 'bier' ? pick(['Dat ging vlot!', 'Gezondheid!', 'Schuimkraag op je snor.']) : pick(['Water? In een café?', 'Verstandig. Saai, maar verstandig.']), 'Nog eentje.'); else if (G.bladder > 1) gerard('Als ik jou was, ging ik nu.', 'Je loopt over.'); }
+}
+function dropGlass(g) {
+  const h = g.held; g.held = null; g.st = 'fall'; g.vel.set(0, 0, 0); if (!h || !h.src) { if (h && h.glass) h.glass = null; return; } h.glass = null;
+  for (const v of h.hist) g.vel.addScaledVector(v, 1 / h.hist.length); const sp = g.vel.length(); if (sp > 1.1) { g.vel.multiplyScalar(Math.min(1.45, 9 / sp)); help(g); hiss(0.18, 700, 0.12); } g.spin.set(rnd(-9, 9), rnd(-4, 4), rnd(-9, 9)).multiplyScalar(Math.min(1, sp / 3));
+}
+function help(g) { // een beetje mikhulp naar de dichtste fles
+  const p = g.g.position, v = g.vel; if (v.z > -1.5 || p.z > 2.6) return; const t = (-2.83 - p.z) / v.z; if (t < 0.02 || t > 1.5) return; const x = p.x + v.x * t, y = p.y + v.y * t - 4.9 * t * t; let b = null, bd = 0.95;
+  for (const f of bottles) if (f.ok) { const d = Math.hypot(f.p.x - x, f.p.y + 0.14 - y); if (d < bd) { bd = d; b = f; } } if (b) { v.x += (b.p.x - x) / t * 0.85; v.y += (b.p.y + 0.1 - y) / t * 0.85; }
+}
+/* ---------- flessen en scherven ---------- */
+const NB = bottles.length, bMesh = new THREE.InstancedMesh(bottleGeo, new THREE.MeshStandardMaterial({ roughness: 0.12, envMapIntensity: 0.85, side: THREE.DoubleSide }), NB), bLab = new THREE.InstancedMesh(cyl(0.0388, 0.0388, 0.06, 12).translate(0, 0.085, 0), new THREE.MeshStandardMaterial({ roughness: 0.75, envMapIntensity: 0.5 }), NB); bMesh.frustumCulled = bLab.frustumCulled = false; bar.g.add(bMesh, bLab);
+function setBottle(i) { const f = bottles[i], m = f.ok ? new THREE.Matrix4().makeTranslation(f.p.x, f.p.y, f.p.z) : new THREE.Matrix4().makeScale(0, 0, 0); for (const q of [bMesh, bLab]) { q.setMatrixAt(i, m); q.instanceMatrix.needsUpdate = true; } }
+bottles.forEach((f, i) => { setBottle(i); bMesh.setColorAt(i, f.c); bLab.setColorAt(i, f.l); });
+const NSH = 150, shM = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1).scale(1, 0.25, 0.7), new THREE.MeshStandardMaterial({ roughness: 0.1, envMapIntensity: 1.4 }), NSH), SH = Array.from({ length: NSH }, () => ({ l: 0, p: new V3(), v: new V3(), e: new THREE.Euler(), s: 0.01 })); shM.frustumCulled = false; scene.add(shM); let shi = 0; const m0 = new THREE.Matrix4().makeScale(0, 0, 0), qs = new THREE.Quaternion(); for (let i = 0; i < NSH; i++) { shM.setMatrixAt(i, m0); shM.setColorAt(i, new THREE.Color(1, 1, 1)); }
+function shards(p, col, n, k = 1) { for (let i = 0; i < n; i++) { shi = (shi + 1) % NSH; const s = SH[shi]; s.l = rnd(2.2, 3.4); s.s = rnd(0.006, 0.017); s.p.copy(p).add(sv.set(rnd(-0.03, 0.03), rnd(-0.08, 0.08), rnd(-0.02, 0.03))); s.v.set(rnd(-1.3, 1.3), rnd(0, 2.2), rnd(-0.2, 1.8)).multiplyScalar(k); s.e.set(R() * 6, R() * 6, R() * 6); shM.setColorAt(shi, col); } shM.instanceColor.needsUpdate = true; }
+function stepShards(dt) { let any = false; SH.forEach((s, i) => { if (s.l <= 0) return; any = true; s.l -= dt; s.v.y -= 9.8 * dt; s.p.addScaledVector(s.v, dt); const top = Math.abs(s.p.x) < 2.35 && s.p.z < -0.59 && s.p.z > -1.33 && s.p.y > 0.95 ? 1.055 : 0.006; if (s.p.y < top) { s.p.y = top; s.v.y = Math.abs(s.v.y) > 0.6 ? -s.v.y * 0.3 : 0; s.v.x *= 0.5; s.v.z *= 0.5; } else { s.e.x += dt * 9; s.e.z += dt * 7; } const k = s.s * Math.min(1, Math.max(0, s.l) * 2); shM.setMatrixAt(i, s.l > 0 ? M4.compose(s.p, qs.setFromEuler(s.e), sv.set(k, k, k)) : m0); }); if (any) shM.instanceMatrix.needsUpdate = true; }
+const clearG = new THREE.Color(0xe4f4f8);
+function smash(g) { const p = g.g.position; sfx.crash(); shards(p, clearG, 14); if (g.lv > 0.1) for (let i = 0; i < 24; i++) splash(p, UP, 1.8); g.g.visible = false; g.st = 'gone'; g.t = 0; }
+function hitBottles(p) { // raakt het glas een fles? dan sneuvelen soms ook de buren
+  let n = 0; bottles.forEach((f, i) => { if (!f.ok || p.y < f.p.y - 0.05 || p.y > f.p.y + 0.36 || Math.hypot(p.x - f.p.x, p.z - f.p.z) > 0.09) return; f.ok = false; setBottle(i); shards(tc.copy(f.p).setY(f.p.y + 0.14), f.c, 12); n++; }); if (!n) return false;
+  const was = G.smash; G.smash += n; setTimeout(sfx.crash, 60); buzzAll(0.6, 70); const T = G.smash, left = bottles.some(f => f.ok);
+  if (!left) { gerard('Alles kapot. ALLES.', 'Mijn verzekering belt u morgen.'); sfx.win(); } else gerard(was === 0 ? 'HELA! Mijn jenever!' : was < 5 && T >= 5 ? 'Dat was een cadeau van mijn moeder!' : was < 15 && T >= 15 ? 'Ga plassen, man!' : pick(['Die was nog vol!', 'Weer eentje.', 'Ik zet het op de rekening.', 'Dat was de goeie whisky!']), T + (T === 1 ? ' fles' : ' flessen') + ' gesneuveld'); say(n > 1 ? n + ' flessen!' : 'Raak!', '', 1.2); return true;
+}
+let ouch = 0;
+function stepGlass(g, dt) {
+  g.t += dt; const p = g.g.position; if (g.held) return;
+  if (g.st === 'in') { const k = clamp(g.t / 0.9, 0, 1); p.x = lerp(g.hx < 0 ? -2.2 : 2.2, g.hx, 1 - (1 - k) ** 3); p.y = 1.05; if (k >= 1) g.st = 'rest'; }
+  else if (g.st === 'fall') {
+    if (g.g.visible === false && !bar.g.visible) g.g.visible = true; const n = Math.max(1, Math.ceil(g.vel.length() * dt / 0.05)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      g.vel.y -= 9.8 * h; qv.copy(p).addScaledVector(g.vel, h);
+      if (qv.z < -2.5 && hitBottles(qv)) { p.copy(qv); smash(g); return; }
+      if (ouch <= 0 && Math.hypot(qv.x + 0.05, qv.z + 1.8) < 0.25 && qv.y > 0.8 && qv.y < 1.9) { p.copy(qv); smash(g); ouch = 1.2; sfx.thud(); tone(300, 0.35, 'sawtooth', 0.12, 0.05, 0.6); G.au = (G.au || 0) + 1; gerard('AU!', pick(['Mikken kan u dus ook al niet.', 'Dat was mijn neus.', 'De flessen staan ERNAAST.'])); return; }
+      const c = segHit(p, qv); if (c) { const flat = c.n.y > 0.9 && c.tag === 'wood' && p.x > -2.3 && p.x < 2.3 && p.z < -0.59 && p.z > -1.33, soft = Math.hypot(g.vel.x, g.vel.z) < 1.1 && g.vel.y > -2.6; p.copy(c.p); if (flat && soft) { p.y = 1.05; g.g.rotation.set(0, 0, 0); g.st = g.lv > 0.1 ? 'rest' : 'gone'; g.t = 0; sfx.clink(); } else { smash(g); if (toastT <= 0 && c.n.y > 0.9 && c.tag !== 'wood') say('Oei. Scherven brengen geluk.', '', 2); } return; }
+      p.copy(qv); if (p.y < -1) { g.st = 'gone'; g.t = 0; return; }
+    } g.g.rotation.x += g.spin.x * dt; g.g.rotation.z += g.spin.z * dt;
+  }
+  else if (g.st === 'gone' && g.t > 1.2) newGlass(g);
+}
+
+/* ---------- lichaam en handen ---------- */
+const body = (() => { const P = new Place(), j = 0x2f4d7a; P.add('matte', new THREE.SphereGeometry(0.17, 22, 16).scale(1, 1.3, 0.78), 0xb03a2e, 0, 0.2, -0.0).add('matte', new THREE.SphereGeometry(0.165, 22, 14).scale(1, 0.72, 0.78), j, 0, -0.02, 0); P.add('matte', new THREE.TorusGeometry(0.152, 0.018, 8, 28).scale(1, 0.8, 1), 0x3a2010, 0, 0.055, 0, PI / 2).box('metal', 0xe0b050, 0, 0.032, -0.137, 0.05, 0.042, 0.016);
+  for (const s of [-1, 1]) P.add('matte', cap(0.075, 0.62), j, s * 0.09, -0.42, 0.01).add('gloss', new THREE.SphereGeometry(0.055, 14, 10).scale(0.85, 0.8, 1.9), 0x5a3018, s * 0.1, -0.84, -0.06); P.box('matte', 0x1e3252, 0, -0.1, -0.128, 0.014, 0.12, 0.012); P.build(); return P.g; })();
+const pix = (() => { const N = 6, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(0.115, 0.115), new THREE.MeshBasicMaterial({ map: t })); m.visible = false; scene.add(m); return { m, t: 0, draw() { for (let i = 0; i < N * N; i++) { x.fillStyle = `hsl(${rnd(14, 26)} ${rnd(38, 55)}% ${rnd(52, 76)}%)`; x.fillRect(i % N, Math.floor(i / N), 1, 1); } t.needsUpdate = true; } }; })(); pix.draw(); // censuur, zoals op tv
+const hands = [0, 1].map(i => {
+  const c = renderer.xr.getController(i), g = renderer.xr.getControllerGrip(i); rig.add(c, g); const P = new Place(), sk = 0xe6ad86; P.add('matte', new THREE.SphereGeometry(0.043, 16, 12).scale(0.62, 1, 1.05), sk, 0, 0, 0.012); for (let k = 0; k < 4; k++) P.add('matte', cap(0.0098, 0.024), sk, 0, 0.027 - k * 0.019, -0.034, PI / 2).add('matte', cap(0.0094, 0.022), sk, -0.018, 0.027 - k * 0.019, -0.046, 0, 0, PI / 2); P.add('matte', cap(0.0108, 0.03), sk, -0.02, 0.044, -0.012, 1.1, 0, 0.3).add('matte', cyl(0.036, 0.045, 0.13, 16), 0xb03a2e, 0, -0.006, 0.115, PI / 2);
+  P.build(); g.add(P.g); const pap = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.11), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 })); pap.position.set(0, -0.045, -0.04); pap.visible = false; P.g.add(pap);
+  const gauge = new Panel(0.075, 0.13, 150, { r: 20, lw: 5 }); panels.pop(); gauge.m.visible = false;
+  const h = { i, c, g, src: null, prev: [], glass: null, paper: pap, paperT: 0, model: P.g, gauge, pos: new V3(), dir: new V3(), gp: new V3(), mode: '', ok: false, arm: false, v: new V3(), lp: new V3(), hist: [] };
+  c.addEventListener('connected', e => { h.src = e.data; h.prev = []; const L = e.data.handedness === 'left'; P.g.scale.x = L ? -1 : 1; gauge.m.visible = L; }); c.addEventListener('disconnected', () => { h.src = null; gauge.m.visible = false; h.hist.length = 0; if (h.glass) dropGlass(h.glass); }); return h;
+});
+const buzzH = (h, v, ms) => { try { h.src.gamepad.hapticActuators[0].pulse(v, ms); } catch (e) {} }, buzzAll = (v, ms) => hands.forEach(h => h.src && buzzH(h, v, ms));
+const head = { p: new V3(0, 1.68, 0), f: new V3(0, 0, -1), q: new THREE.Quaternion() }, bodyF = new V3(0, 0, -1), hip = new V3(), feet = new V3(); let tall = 1.68;
+function trackBody(dt) {
+  camera.getWorldPosition(head.p); camera.getWorldQuaternion(head.q); head.f.set(0, 0, -1).applyQuaternion(head.q); const up = ta.set(0, 1, 0).applyQuaternion(head.q), dn = clamp(-head.f.y, 0, 1);
+  tb.set(head.f.x + up.x * dn, 0, head.f.z + up.z * dn); if (tb.lengthSq() > 0.02) { tb.normalize(); const k = desk ? 1 : 1 - Math.exp(-dt * (tb.dot(bodyF) < 0.75 ? 7 : 2.2)); bodyF.applyAxisAngle(UP, Math.atan2(bodyF.z * tb.x - bodyF.x * tb.z, bodyF.dot(tb)) * k); bodyF.y = 0; bodyF.normalize(); }
+  if (head.p.y > tall) tall = lerp(tall, head.p.y, 0.1); else tall = lerp(tall, Math.max(1.35, head.p.y), dt * 0.05);
+  const back = 0.07 + dn * 0.13; feet.set(head.p.x - bodyF.x * back, 0, head.p.z - bodyF.z * back); hip.set(feet.x, clamp(tall * 0.545 - (tall - head.p.y) * 0.5, 0.45, 1.1), feet.z); body.position.copy(hip); body.position.y = hip.y + 0.04; body.scale.y = (hip.y + 0.04) / 0.89; body.rotation.y = Math.atan2(-bodyF.x, -bodyF.z);
+}
+function placePlayer(x, z, yaw) { // zet je hoofd boven (x, z), kijkend naar yaw
+  if (renderer.xr.isPresenting) { camera.updateMatrixWorld(); const f = ta.set(0, 0, -1).applyQuaternion(camera.quaternion), cy = Math.atan2(-f.x, -f.z); rig.rotation.y = yaw - cy; } else { rig.rotation.y = 0; look.y = yaw; look.p = -0.12; }
+  const o = tb.set(camera.position.x, 0, camera.position.z).applyAxisAngle(UP, rig.rotation.y); rig.position.set(x - o.x, 0, z - o.z); rig.updateMatrixWorld(true);
+}
+/* zwart vlak vlak voor je ogen: knipperen bij het springen, zo word je niet misselijk */
+const veil = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshBasicMaterial({ color: 0, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false })); veil.renderOrder = 90; camera.add(veil); let fade = { t: 0, d: 0, fn: null }, inWall = 0;
+function fadeTo(fn, d = 0.45) { if (fade.fn) return; fade = { t: 0, d, fn }; }
+function stepFade(dt) { let o = 0; if (fade.d) { fade.t += dt; const h = fade.d / 2; if (fade.t >= h && fade.fn) { const f = fade.fn; fade.fn = null; f(); } o = fade.t < h ? fade.t / h : 1 - (fade.t - h) / h; if (fade.t >= fade.d) { fade.d = 0; o = 0; } }
+  let m = 1e9; for (const r of rects) m = Math.min(m, Math.max(r[0] - head.p.x, head.p.x - r[2], r[1] - head.p.z, head.p.z - r[3])); const w = sm(0.32, 0.5, m) * 0.93; inWall += (w - inWall) * Math.min(1, dt * 8); if (w > 0.5 && toastT <= 0) say('Je staat in de muur', 'Stap terug', 1); veil.material.opacity = Math.max(o, inWall); veil.visible = veil.material.opacity > 0.01; }
+
+/* ---------- springen en richten ---------- */
+const arcN = 40, arcA = new Float32Array(arcN * 3), arcG = new THREE.BufferGeometry(); arcG.setAttribute('position', new THREE.BufferAttribute(arcA, 3)); const arc = new THREE.Line(arcG, new THREE.LineBasicMaterial({ color: 0xffd23f })); arc.frustumCulled = false; arc.visible = false; scene.add(arc);
+const spot = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.2, 32).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, side: THREE.DoubleSide })); spot.visible = false; scene.add(spot);
+const dot = new THREE.Mesh(sph(0.009, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })); dot.renderOrder = 60; dot.visible = false; scene.add(dot);
+function aimArc(o, d) { // geeft {hop} of {door} of null
+  const p = o.clone(), v = d.clone().multiplyScalar(5.2), q = new V3(); let res = null, k = 0; for (; k < arcN; k++) { arcA.set([p.x, p.y, p.z], k * 3); v.y -= 9.8 * 0.035; q.copy(p).addScaledVector(v, 0.035); const h = segHit(p, q); if (h) { if (h.box && h.box.door) res = { door: h.box.door }; else if ((h.tag === 'floor' || h.tag === 'sneeuw') && h.n.y > 0.9) res = { hop: clampRect(h.p.clone()) }; k++; if (k < arcN) arcA.set([h.p.x, h.p.y, h.p.z], k * 3); break; } p.copy(q); }
+  arcG.setDrawRange(0, Math.min(arcN, k + 1)); arcG.attributes.position.needsUpdate = true; arc.material.color.setHex(res ? 0xffd23f : 0xa05040); return res;
+}
+function clampRect(p) { let b = null, bd = 1e9; for (const r of rects) { const x = clamp(p.x, r[0], r[2]), z = clamp(p.z, r[1], r[3]), d = Math.hypot(x - p.x, z - p.z); if (d < bd) { bd = d; b = [x, z]; } } return new V3(b[0], 0.012, b[1]); }
+function hop(p) { sfx.hop(); fadeTo(() => { const dx = p.x - head.p.x, dz = p.z - head.p.z; rig.position.x += dx; rig.position.z += dz; rig.updateMatrixWorld(true); }, 0.24); }
+function openDoor(d) {
+  if (d.want) return; if (d.lock) { sfx[d.snd || 'locked'](); if (d.snd === 'groan') sfx.locked(); say(d.lock, d === barDoor ? 'Neem een glas van de toog' : '', 2.2); if (d !== barDoor && !d.seen) { d.seen = true; G.wrong++; } return; }
+  d.want = 1; sfx.door(); if (d.room) d.room.g.visible = true; if (d === barDoor && G.phase === 'drink') { G.phase = 'hunt'; }
+  if (d.room && d.room.gag) { G.wrong++; d.gagT = 0.55; } if (d.room === room()) { G.found = true; setTimeout(() => { sfx.good(); say('Gevonden!', G.level === 'sneeuw' ? 'Wie doet hier moeilijk? Buiten kan ook' : desk ? 'Ga ervoor staan en hou spatie in' : 'Ga ervoor staan, grip vast bij je gulp, dan trigger', 6); }, 350); } collect();
+}
+function stepDoors(dt) {
+  for (const d of doors) { if (d.open !== d.want) { d.open = clamp(d.open + Math.sign(d.want - d.open) * dt * 1.7, 0, 1); d.leaf.rotation.y = sm(0, 1, d.open) * 1.72; } if (d.gagT > 0) { d.gagT -= dt; if (d.gagT <= 0) { sfx[d.room.snd](); say(d.room.gag, '', 3); } } if (d.room && d.room.anim && d.want) { d.at = Math.min(1, (d.at || 0) + dt); d.room.anim(d.at); } else d.at = 0; }
+  const inBar = head.p.z < 2.55; bar.g.visible = inBar || barDoor.open > 0; hall.g.visible = !inBar || barDoor.open > 0; glasses.forEach(g => { if (g.st !== 'gone') g.g.visible = bar.g.visible || !!g.held || g.st === 'fall'; }); chalk.m.visible = bubble.m.visible = bar.g.visible; doors.forEach(d => { d.g.visible = d === barDoor || hall.g.visible; }); board.m.visible = G.floatBoard || roomOpen(room());
+  let L = inBar ? bar : hall, bd = null; if (!inBar) for (const d of doors) if (d.room && d.want) { const r = d.room.wRect; if (head.p.x > r[0] - 0.25 && head.p.x < r[2] + 0.25 && head.p.z > r[1] - 0.25 && head.p.z < r[3] + 0.25) bd = d.room; } L = bd || L; const w = L === hall ? sv.set(0, 2.3, head.p.z) : L.world(...L.light); lamp.position.lerp(w, 0.15); hemi.intensity = L.out ? 0.9 : 0.75; hemi.color.setHex(L.out ? 0xb8ccff : 0xfff0dc); where = L;
+}
+let where = bar;
+const acts = () => { const L = []; for (const d of doors) if (d.room && d.want) L.push(...d.room.acts); return L; };
+function findAct(o, d, reach) { let b = null, bd = 1e9; for (const a of acts()) { tb.copy(a.w).sub(o); const t = tb.dot(d); if (t < 0 || t > reach) continue; const e = tb.addScaledVector(d, -t).length(); if (e < a.r && t < bd) { bd = t; b = a; } } return b; }
+
+/* ---------- plassen ---------- */
+const pee = { on: false, flow: 0, dir: new V3(0, 0, -1), o: new V3(), loose: false, was: false }; const e1 = new THREE.Quaternion(), e2 = new THREE.Quaternion();
+const canPee = () => (G.phase === 'hunt') && G.bladder > 0;
+function doPee(dt, dir, flow, handP) {
+  G.peed = true; if (!pee.was) { if (!renderer.xr.isPresenting) sfx.zip(); pix.m.visible = true; } pee.on = true; pee.dir.copy(dir); let f = clamp(flow, 0, 1); if (G.bladder < 0.06) f *= 0.35 + 0.65 * Math.abs(Math.sin(G.t * 9)); pee.flow = lerp(pee.flow, f, Math.min(1, dt * 9));
+  pee.o.copy(hip).addScaledVector(bodyF, 0.17); if (handP) { ta.copy(handP).sub(pee.o); if (ta.length() > 0.13) ta.setLength(0.13); pee.o.addScaledVector(ta, 0.8); }
+  const a = 0.006 + G.drunk * CFG.sway * 0.45 + (pee.loose ? 0.5 : 0), sp = pee.loose ? 6 : 1, x = Math.sin(G.t * 1.7 * sp) * 0.6 + Math.sin(G.t * 2.9 * sp + 1) * 0.4, y = Math.sin(G.t * 1.3 * sp + 2) * 0.6 + Math.sin(G.t * 3.3 * sp) * 0.4; const d = dir.clone().applyAxisAngle(UP, x * a); tb.crossVectors(d, UP).normalize(); d.applyAxisAngle(tb, y * a);
+  const was = G.bladder; G.bladder = Math.max(0, G.bladder - dt * CFG.drain * (0.3 + 0.7 * pee.flow)); emit(dt, pee.o, d, pee.flow);
+  if (G.bladder <= 0 && was > 0) { G.phase = 'shake'; G.shake = 0; say('Leeg! Nu afschudden', desk ? 'tik op spatie' : 'schud met je hand', 3); if (!G.found || where !== room()) { G.floatBoard = true; placeBoard(true); } }
+}
+function shakeOnce() { G.shake++; tone(300 + G.shake * 60, 0.08, 'triangle', 0.12); buzzAll(0.6, 40); for (let i = 0; i < 3; i++) emit(0.009, hip.clone().addScaledVector(bodyF, 0.18), sv.copy(bodyF).add(ta.set(rnd(-0.7, 0.7), rnd(-1, 0.1), rnd(-0.7, 0.7))).normalize().clone(), 0.15); emit.on = false; if (G.shake >= 5) { G.phase = 'done'; pix.m.visible = false; sfx.zip(); sfx.win(); say(roundScore() + ' punten', G.level === 'sneeuw' || !G.found ? 'Kijk op het bord' : 'Doorspoelen en handen wassen telt mee', 4); } }
+
+/* ---------- invoer: VR ---------- */
+function vrInput(dt) {
+  dot.visible = false; let arcOn = false, hot = null; for (const p of panels) p.hoverN = -1;
+  for (const h of hands) {
+    if (!h.src || !h.src.gamepad) continue; const gp = h.src.gamepad, b = gp.buttons, pr = i => !!(b[i] && b[i].pressed), ed = i => pr(i) && !h.prev[i], tr = b[0] ? b[0].value : 0; h.c.getWorldPosition(h.pos); h.dir.set(0, 0, -1).transformDirection(h.c.matrixWorld); h.g.getWorldPosition(h.gp); h.v.copy(h.gp).sub(h.lp).divideScalar(Math.max(dt, 0.004)); h.lp.copy(h.gp); h.hist.push(h.v.clone()); if (h.hist.length > 6) h.hist.shift();
+    h.g.getWorldQuaternion(e1); h.c.getWorldQuaternion(e2); h.model.quaternion.copy(e1.invert()).multiply(e2); // hand wijst mee met de straal
+    if (h.src.handedness === 'left') { const m = h.gauge.m; ta.set(0, 0, 0.1).applyQuaternion(e2).add(h.gp); tb.copy(head.p).sub(ta).normalize(); m.position.copy(ta).addScaledVector(tb, 0.055); m.position.y += 0.045; m.lookAt(head.p); }
+    const hold = pr(1) || pr(0), grab = ed(1) || ed(0);
+    // glas
+    if (h.glass) { const g = h.glass; if (!hold) dropGlass(g); else { h.g.getWorldQuaternion(e1); g.g.quaternion.copy(e1).multiply(h.off); g.g.position.copy(h.gp).add(ta.set(0, -0.055, 0).applyQuaternion(g.g.quaternion)); ta.set(0, 1, 0).applyQuaternion(g.g.quaternion); const rim = tb.copy(g.g.position).addScaledVector(ta, 0.12), mouth = tc.set(0, -0.085, -0.075).applyQuaternion(head.q).add(head.p); if (rim.distanceTo(mouth) < 0.15 && ta.y < 0.86) { sip(g, dt); if (g.lv > 0) buzzH(h, 0.15, 20); } } h.mode = 'glas'; }
+    else if (grab) { let n = null, nd = 0.15; for (const g of glasses) { if (g.held || g.st === 'gone' || g.st === 'fall') continue; const d = ta.copy(g.g.position).setY(g.g.position.y + 0.06).distanceTo(h.gp); if (d < nd) { nd = d; n = g; } } if (n) { n.held = h; h.glass = n; h.g.getWorldQuaternion(e1); h.off = e1.clone().invert(); h.mode = 'glas'; sfx.clink(); buzzH(h, 0.4, 30); h.prev = b.map(x => x.pressed); continue; } }
+    if (h.mode && (h.mode === 'pee' ? !pr(1) : h.mode === 'arc' || h.mode === 'ui' ? !pr(0) : !hold)) { if (h.mode === 'arc' && h.aim) { if (h.aim.hop) hop(h.aim.hop); else openDoor(h.aim.door); } h.mode = ''; h.aim = null; }
+    // hand voor de gulp?
+    ta.copy(h.gp).sub(hip); const fw = ta.dot(bodyF), lat = Math.abs(ta.x * -bodyF.z + ta.z * bodyF.x), ready = fw > 0.02 && fw < 0.5 && lat < 0.26 && Math.abs(ta.y) < 0.32; h.ready = ready && !h.glass;
+    if (G.phase === 'shake' && (ready || ta.length() < 0.6)) { const s = Math.sign(h.v.y); if (Math.abs(h.v.y) > 0.45 && s !== h.sg) { h.sg = s; if (++h.sn % 2 === 0) shakeOnce(); } h.sn = h.sn || 0; }
+    if (h.mode === 'pee') { if (canPee()) { pee.loose = fw > 0.62 || lat > 0.45 || Math.abs(ta.y) > 0.5; if (pee.loose && toastT <= 0) say('Vasthouden!', 'Hou je hand voor je gulp', 1.5); if (tr > 0.08) { doPee(dt, h.dir, (tr - 0.08) / 0.92, pee.loose ? null : h.gp); buzzH(h, 0.06 + pee.flow * 0.12, 25); } else if (toastT <= 0 && !G.peed) say('Trigger = plassen', 'Harder knijpen is verder', 1.2); } }
+    else if (!h.mode) {
+      let ui = null; for (const p of panels) { const r = p.ray(h.pos, h.dir); if (r && r[0] < 5 && (!ui || r[0] < ui[1][0])) ui = [p, r]; } if (ui && ui[1][1] >= 0) { ui[0].hoverN = ui[1][1]; dot.visible = true; dot.position.copy(h.pos).addScaledVector(h.dir, ui[1][0]); }
+      const near = acts().find(a => a.w.distanceTo(h.gp) < a.r), far = near || findAct(h.pos, h.dir, 1.5); if (far) hot = far;
+      if (ed(0) && ui && ui[1][1] >= 0) { sfx.click(); ui[0].btn[ui[1][1]].fn(); h.mode = 'ui'; } else if (ed(1) && h.ready && canPee() && !near) { h.mode = 'pee'; emit.on = false; pix.m.visible = true; sfx.zip(); buzzH(h, 0.5, 40); } else if (grab && far) { far.fn(far.name === 'Wc-papier nemen' ? h : far.w); buzzH(h, 0.5, 40); h.mode = 'act'; } else if (ed(0)) h.mode = 'arc';
+    }
+    if (h.mode === 'arc') { h.aim = aimArc(h.pos, h.dir); arcOn = true; arc.visible = true; spot.visible = !!(h.aim && h.aim.hop); if (spot.visible) spot.position.copy(h.aim.hop); }
+    // een deur openduwen met je hand
+    for (const d of doors) if (!d.want && d.g.visible && ta.copy(d.c).setY(h.gp.y).distanceTo(h.gp) < 0.42 && h.gp.x > d.box.a[0] - 0.09 && h.gp.x < d.box.b[0] + 0.09 && h.gp.z > d.box.a[2] - 0.09 && h.gp.z < d.box.b[2] + 0.09) { if (!d.touch) { d.touch = true; openDoor(d); buzzH(h, 0.4, 30); } } else if (ta.copy(d.c).setY(h.gp.y).distanceTo(h.gp) > 0.6) d.touch = false;
+    if (h.paper.visible) { h.paperT -= dt; if (h.paperT <= 0) h.paper.visible = false; wipe(h.gp, 0.13); }
+    const ax = gp.axes.length >= 4 ? gp.axes[2] : 0; if (Math.abs(ax) < 0.3) h.arm = true; else if (h.arm && Math.abs(ax) > 0.88) { h.arm = false; const a = ax > 0 ? -PI / 6 : PI / 6, c = ta.set(head.p.x, 0, head.p.z); rig.position.sub(c).applyAxisAngle(UP, a).add(c); rig.rotation.y += a; bodyF.applyAxisAngle(UP, a); rig.updateMatrixWorld(true); }
+    if (h.src.handedness === 'left') { notes.button(pr(4), h.src); const v = Math.round(G.bladder * 100); h.gauge.show([['BLAAS', 26, '#ffe9b0', 1], [v + '%', 52, v > 95 ? '#ff6a50' : v >= 60 ? '#ffd23f' : '#fff', 1], ['▮'.repeat(Math.round(clamp(v, 0, 100) / 20)) || '·', 26, '#ffd23f'], ['×' + mult().toFixed(1), 30, '#ffb35c']]); }
+    h.prev = b.map(x => x.pressed);
+  }
+  arc.visible = arcOn; if (!arcOn) spot.visible = false; hint(hot);
+}
+const hintP = new Panel(0.3, 0.075, 384, { r: 24, lw: 4 }); hintP.m.visible = false; panels.pop();
+function hint(a) { hintP.m.visible = !!a && G.phase !== 'hunt' || !!(a && a.name === 'Bril'); if (hintP.m.visible) { hintP.show([[a.name === 'Bril' ? (rooms.pot.seatUp ? 'Bril omlaag' : 'Bril omhoog') : a.name, 44, '#ffd23f', 1]]); hintP.m.position.copy(a.w).add(sv.set(0, 0.13, 0)); hintP.m.lookAt(head.p); } }
+/* ---------- invoer: desktop ---------- */
+let desk = false; const look = { y: 0, p: -0.12, press: 0.62 }, keys = new Set(); let click = false, spaceE = false;
+addEventListener('keydown', e => { if (!desk || /INPUT/.test(document.activeElement?.tagName || '')) return; if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) spaceE = true; } keys.add(e.code); }); addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
+renderer.domElement.addEventListener('pointerdown', () => { if (!desk) return; if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } click = true; });
+addEventListener('mousemove', e => { if (desk && document.pointerLockElement) { look.y -= e.movementX * 0.0023; look.p = clamp(look.p - e.movementY * 0.0023, -1.5, 1.4); } }); addEventListener('wheel', e => { if (desk) look.press = clamp(look.press - Math.sign(e.deltaY) * 0.06, 0.05, 1); });
+function lob(o, t, v, out) { const dx = t.x - o.x, dz = t.z - o.z, x = Math.max(0.02, Math.hypot(dx, dz)), y = t.y - o.y, g = 9.8, D = v ** 4 - g * (g * x * x + 2 * y * v * v), a = D < 0 ? PI / 4 : Math.atan((v * v - Math.sqrt(D)) / (g * x)); return out.set(dx / x * Math.cos(a), Math.sin(a), dz / x * Math.cos(a)); }
+let auto = null, mug = null; const aimP = new V3();
+function deskInput(dt) {
+  camera.rotation.set(look.p, look.y, 0, 'YXZ'); const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0), s = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  if (f || s) { const k = dt * 2 / Math.hypot(f, s), dx = (-Math.sin(look.y) * f + Math.cos(look.y) * s) * k, dz = (-Math.cos(look.y) * f - Math.sin(look.y) * s) * k; for (const [x, z] of [[dx, 0], [0, dz]]) { const nx = head.p.x + x, nz = head.p.z + z; if (rects.some(r => nx > r[0] && nx < r[2] && nz > r[1] && nz < r[3])) { rig.position.x += x; rig.position.z += z; head.p.x = nx; head.p.z = nz; } } }
+  const o = head.p, d = head.f; for (const p of panels) p.hoverN = -1; let ui = null; for (const p of panels) { const r = p.ray(o, d); if (r && r[0] < 5 && r[1] >= 0) { ui = [p, r]; p.hoverN = r[1]; } }
+  const act = findAct(o, d, 2.4); hint(act); qv.copy(o).addScaledVector(d, 9); const h = segHit(o, qv), wall = h && h.box && h.box.door && h.p.distanceTo(o) < 3 ? h.box.door : null; if (h) aimP.copy(h.p); else aimP.copy(qv);
+  if (click) { let gl = null, gd = 0.09; for (const g of glasses) if (!g.held && g.st === 'rest') { tb.copy(g.g.position).setY(1.11).sub(o); const t = tb.dot(d), e = tb.addScaledVector(d, -t).length(); if (t > 0 && t < 2 && e < gd) { gd = e; gl = g; } } if (ui) { sfx.click(); ui[0].btn[ui[1][1]].fn(); } else if (gl && !auto) { if (mug) { mug.held = null; mug.st = 'gone'; mug.t = 0; mug.g.visible = false; mug = null; } auto = gl; gl.held = 'desk'; gl.t = 0; sfx.clink(); } else if (act) act.fn(act.name === 'Wc-papier nemen' ? hands[1] : act.w); else if (wall) openDoor(wall); else if (mug) { const g = mug; mug = null; g.held = null; g.st = 'fall'; const D = aimP.distanceTo(g.g.position); lob(g.g.position, aimP, 7.5, g.vel).multiplyScalar(D < 0.5 ? 0.8 : 7.5); help(g); g.spin.set(-8, 0, 3); hiss(0.18, 700, 0.12); } }
+  if (mug) { ta.set(0.2, -0.24, -0.42).applyQuaternion(head.q).add(o); mug.g.position.lerp(ta, Math.min(1, dt * 12)); mug.g.rotation.set(0, look.y, 0); }
+  if (auto) { const g = auto; g.dt = (g.dt || 0) + dt; ta.set(0, -0.19, -0.2).applyQuaternion(head.q).add(o); g.g.position.lerp(ta, Math.min(1, dt * 9)); const tilt = sm(0.35, 0.7, g.dt); g.g.rotation.set(1.05 * tilt, look.y, 0, 'YXZ'); if (g.dt > 0.6) sip(g, dt); if (g.lv <= 0) { g.dt = 0; auto = null; mug = g; if (toastT <= 0) say('Leeg', 'Klik om te gooien', 1.6); } }
+  if (hands[1].paper.visible) { hands[1].paperT -= dt; if (hands[1].paperT <= 0) hands[1].paper.visible = false; if (h && aimP.distanceTo(o) < 2.2) wipe(aimP, 0.14); }
+  if (G.phase === 'shake' && spaceE) shakeOnce(); else if (keys.has('Space') && canPee()) { pee.loose = false; if (!pee.was) emit.on = false; tc.copy(hip).addScaledVector(bodyF, 0.17); const hy = aimP.y - tc.y, hx = Math.hypot(aimP.x - tc.x, aimP.z - tc.z), pr = clamp(Math.max(look.press, (Math.sqrt(9.8 * (hy + Math.hypot(hx, hy))) * 1.07 - CFG.vMin) / (CFG.vMax - CFG.vMin)), 0, 1); // genoeg druk om het mikpunt te halen
+    doPee(dt, lob(tc, aimP, lerp(CFG.vMin, CFG.vMax, pee.was ? pee.flow : pr), new V3()), pr, null); } click = spaceE = false;
+}
+
+/* ---------- toast volgt je blik, traag ---------- */
+function placeToast(k) { ta.set(0, -0.2, -0.85).applyQuaternion(head.q); const y = pee.on ? 0.02 : clamp(ta.y, -0.55, 0.1); tb.set(ta.x, 0, ta.z); if (tb.lengthSq() < 0.05) tb.copy(bodyF); tb.setLength(0.8); ta.set(head.p.x + tb.x, head.p.y + y, head.p.z + tb.z); toast.m.position.lerp(ta, k); toast.m.lookAt(head.p); }
+
+/* ---------- lus ---------- */
+const notes = createFieldNotes({ game: 'hoge-nood', renderer, scene, camera, getState: () => ({ modus: G.mode, ronde: G.round + 1, level: G.level, fase: G.phase, blaas_pct: Math.round(G.bladder * 100), dronken: G.drunk, plaats: where === bar ? 'café' : where === hall ? 'gang' : Object.keys(rooms).find(k => rooms[k] === where), punten: Math.round(G.pts), in: G.inn, naast: G.out, verkeerde_deuren: G.wrong, zoektijd_s: Math.round(G.hunt), stout: G.naughty, fps: Math.round(fps), hoofdhoogte: +tall.toFixed(2) }) }); notes.mountPanel($('fieldnotes'));
+let last = performance.now(), fps = 72, urgeT = 0, clueT = 0, needPlace = false;
+function frame(dt) {
+  G.t += dt; rig.updateMatrixWorld(true); trackBody(dt); pee.was = pee.on; pee.on = false; const xr = renderer.xr.isPresenting; if (xr) vrInput(dt); else if (desk) deskInput(dt); if (!pee.on) { emit.on = false; pee.flow = Math.max(0, pee.flow - dt * 6); }
+  for (const p of panels) if (p.hoverN !== undefined && p.hoverN !== p.hover) { p.hover = p.hoverN; if (p.lines) p.show(p.lines, p.btn); }
+  stepStream(dt); glasses.forEach(g => stepGlass(g, dt)); stepShards(dt); ouch -= dt; barHead.rotation.x = ouch > 0 ? -0.5 * ouch : 0; stepDoors(dt); stepFade(dt);
+  if (G.phase === 'hunt') { if (!G.found) G.hunt += dt; if (!pee.on) G.bladder += dt * CFG.urge; if (G.bladder > 1.15 && !pee.on) { G.bladder = 0.95; G.wet++; sfx.bad(); hiss(1.2, 1200, 0.12); say('Oeps. Een natte broek.', '-50', 3); buzzAll(1, 400); }
+    if (G.bladder > 0.9) { urgeT -= dt; if (urgeT <= 0) { urgeT = lerp(1.1, 0.5, sm(0.9, 1.15, G.bladder)); tone(62, 0.12, 'sine', 0.35); tone(55, 0.14, 'sine', 0.28, 0.16); buzzAll(0.25, 60); } } }
+  // hint op het gehoor: gedruppel, of wind bij de tuindeur
+  if (AC && G.src) { at(A.clue, sv.set(G.src.x * 1.35, 1, G.src.z + (G.src === endDoor ? 0.4 : 0))); const on = !G.found && head.p.z > 2 && G.phase === 'hunt'; A.wind.g.setTargetAtTime(on && G.level === 'sneeuw' ? 0.9 + 0.5 * Math.sin(G.t * 1.3) : where.out ? 0.25 : 0, AC.currentTime, 0.4); if (on && G.level !== 'sneeuw') { clueT -= dt; if (clueT <= 0) { clueT = rnd(0.35, 0.8); tone(rnd(900, 1500), 0.09, 'sine', 1.1, 0, 1.9, A.clue); tone(rnd(500, 700), 0.14, 'sine', 0.7, 0.05, 1.5, A.clue); } } }
+  if (roomOpen(rooms.vlieg)) stepFly(dt); if (roomOpen(rooms.voetbal)) stepBall(dt);
+  const P = rooms.pot, wa = P.seatUp ? 1 : 0; if (P.seatA !== wa) { P.seatA = clamp(P.seatA + Math.sign(wa - P.seatA) * dt * 3.5, 0, 1); seatTris(); } ring.visible = G.level === 'pot' && G.phase === 'hunt'; if (ring.visible && P.g.visible) { const s = rg.r * 1.9 * (0.9 + 0.12 * Math.sin(G.t * 6)) * (0.55 + 0.45 * rgHp); ring.scale.setScalar(s); ring.lookAt(head.p); }
+  if (where.out) { const a = flakes.geometry.attributes.position; for (let i = 0; i < a.count; i++) { a.array[i * 3 + 1] -= dt * (0.35 + (i % 5) * 0.06); a.array[i * 3] += Math.sin(G.t + i) * dt * 0.08; if (a.array[i * 3 + 1] < 0) a.array[i * 3 + 1] = 5; } a.needsUpdate = true; }
+  if (bar.g.visible) { barman.position.y = 0.1 + Math.sin(G.t * 1.6) * 0.006; ta.copy(head.p); barman.worldToLocal(ta); const y = clamp(Math.atan2(ta.x, ta.z), -1, 1); barHead.rotation.y += (y - barHead.rotation.y) * Math.min(1, dt * 3); neon.material.opacity = Math.sin(G.t * 23) > 0.97 || R() < 0.004 ? 0.35 : 1; }
+  if (pix.m.visible) { pix.t += dt; if (pix.t > 0.12) { pix.t = 0; pix.draw(); } pix.m.position.copy(hip).addScaledVector(bodyF, 0.165); pix.m.position.y -= 0.015; pix.m.lookAt(head.p); }
+  drawBoard(); if (G.phase !== 'done' && G.phase !== 'shake') G.floatBoard = false;
+  if (toastT > 0) { toastT -= dt; placeToast(1 - Math.exp(-dt * 5)); toast.m.material.opacity = clamp(toastT * 3, 0, 1); if (toastT <= 0) toast.m.visible = false; } naagT -= dt; G.flushT = Math.max(0, (G.flushT || 0) - dt); lastHit.t -= dt;
+  if (AC) { const t = AC.currentTime, H = lastHit.t > 0, k = H ? 0.35 + pee.flow * 0.65 : 0, tg = lastHit.tag, L = AC.listener; at(A.sp, lastHit.p); const [f1, g1, f2, g2] = { water: [900, 0.5, 420, 0.9], pot: [2300, 0.45, 700, 0.3], porselein: [2700, 0.5, 600, 0.2], metal: [4200, 0.7, 900, 0.1], sneeuw: [5200, 0.14, 300, 0.12] }[tg] || [1700, 0.4, 500, 0.3]; A.s1.F.frequency.setTargetAtTime(f1 * rnd(0.85, 1.15), t, 0.03); A.s1.g.setTargetAtTime(g1 * k * rnd(0.75, 1.1), t, 0.03); A.s2.F.frequency.setTargetAtTime(f2, t, 0.05); A.s2.g.setTargetAtTime(g2 * k, t, 0.03); if (H && tg === 'water' && R() < dt * 26) tone(rnd(380, 900), 0.07, 'sine', 0.2, 0, rnd(1.3, 2), A.sp);
+    if (L.positionX) { L.positionX.value = head.p.x; L.positionY.value = head.p.y; L.positionZ.value = head.p.z; L.forwardX.value = head.f.x; L.forwardY.value = head.f.y; L.forwardZ.value = head.f.z; ta.set(0, 1, 0).applyQuaternion(head.q); L.upX.value = ta.x; L.upY.value = ta.y; L.upZ.value = ta.z; } else { ta.set(0, 1, 0).applyQuaternion(head.q); L.setPosition(head.p.x, head.p.y, head.p.z); L.setOrientation(head.f.x, head.f.y, head.f.z, ta.x, ta.y, ta.z); }
+    const ib = where === bar; A.mg.gain.setTargetAtTime(ib ? 0.42 : where === hall ? 0.16 : 0.07, t, 0.3); A.mus.frequency.setTargetAtTime(ib ? 2600 : 420, t, 0.3); A.room.g.setTargetAtTime((ib ? 0.035 : 0.01) * (1 + 0.5 * Math.sin(G.t * 2.1) * Math.sin(G.t * 0.7)), t, 0.2); music(); }
+}
+renderer.setAnimationLoop(now => {
+  const raw = (now - last) / 1000, dt = clamp(raw, 0.001, 0.05); last = now; fps += (1 / Math.max(raw, 0.001) - fps) * 0.03; if (needPlace && renderer.xr.isPresenting && camera.position.y > 0.3 && ++needPlace > 4) { needPlace = 0; tall = clamp(camera.position.y, 1.35, 2.05); placePlayer(0, 0, 0); bodyF.set(0, 0, -1); }
+  if (!window.__hold) frame(dt); notes.frame(dt); renderer.render(scene, camera);
+});
+
+/* ---------- start ---------- */
+if (navigator.xr) navigator.xr.isSessionSupported('immersive-vr').then(ok => { $('bvr').disabled = !ok; $('vrnote').textContent = ok ? 'Headset gevonden.' : 'Geen headset gevonden. Open deze pagina in de browser van je Quest, of speel op desktop.'; }).catch(() => { $('vrnote').textContent = 'WebXR is hier niet beschikbaar.'; });
+else $('vrnote').textContent = 'Deze browser kent geen WebXR. Open de pagina in de browser van je Quest, of speel op desktop.';
+$('bvr').onclick = async () => { initAudio(); try { const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] }); desk = false; await renderer.xr.setSession(s); needPlace = 1; $('start').style.display = 'none'; s.addEventListener('end', () => { $('start').style.display = 'block'; needPlace = 0; camera.position.set(0, 1.68, 0); camera.quaternion.identity(); }); } catch (e) { $('vrnote').textContent = 'VR starten lukte niet: ' + e.message; } };
+$('bdesk').onclick = () => { initAudio(); desk = true; camera.position.set(0, 1.68, 0); placePlayer(0, 0, 0); $('start').style.display = 'none'; $('hud').style.display = $('cross').style.display = 'block'; };
+startRound('vlieg');
+window.__hn = { G, rooms, doors, side, endDoor, barDoor, openDoor, look, keys, head, hip, feet, bodyF, hands, glasses, bottles, drop: dropGlass, fly, ball, drops, frame, startRound, setMode, placePlayer, aimP, renderer, rig, camera, scene, board, notes, lob, get ring() { return rg; }, click: () => { click = true; }, space: () => { spaceE = true; }, room, DEC, FIGS, get figP() { return figP; }, segHit, tall: () => tall, nextRound };
+</script>
+</body></html>

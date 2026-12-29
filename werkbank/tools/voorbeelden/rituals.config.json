@@ -1,0 +1,315 @@
+{
+ "title": "Rituals-klem Tesla Model Y",
+ "slug": "688da7e1-17a6-4af1-a857-09c977ca9ab7",
+ "version": "1798024034-f56f",
+ "about": "Een verende klem die in de luchtsleuf van de Tesla Model Y schuift en waar de Rituals-geurhouder op vastklikt.",
+ "bodies": {
+  "klem": {
+   "label": "Rituals-klem",
+   "joint": "klem_in",
+   "grab": {
+    "point": [
+     0,
+     -2.3,
+     10
+    ],
+    "note": "in part-assen, mm"
+   }
+  },
+  "pasmal": {
+   "label": "Pasmal voor de sleufhoogte",
+   "accessory": true
+  }
+ },
+ "joints": [
+  {
+   "name": "klem_in",
+   "type": "slides",
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "min": 0,
+   "max": 36,
+   "parent": null,
+   "driver": true,
+   "ratio": null,
+   "note": "0 = in de sleuf, 36 = eruit"
+  },
+  {
+   "name": "houder_los",
+   "type": "slides",
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "origin": [
+    0,
+    -5.75,
+    22
+   ],
+   "min": 0,
+   "max": 40,
+   "parent": "klem_in",
+   "driver": true,
+   "ratio": null,
+   "note": "0 = vastgeklikt op de pin, 40 = los ervoor; klik rond 1 tot 2 mm"
+  }
+ ],
+ "context": [
+  {
+   "name": "legger",
+   "label": "Dashboardrand onder de sleuf",
+   "color": "#7d848c",
+   "material": "ABS",
+   "at": [
+    0,
+    0,
+    -0.2
+   ],
+   "shapes": [
+    {
+     "box": [
+      420,
+      130,
+      14
+     ],
+     "at": [
+      0,
+      20,
+      -7
+     ]
+    }
+   ]
+  },
+  {
+   "name": "legger_voor",
+   "label": "Voorkant van de rand",
+   "color": "#4a4e54",
+   "material": "ABS",
+   "at": [
+    0,
+    0,
+    -0.2
+   ],
+   "shapes": [
+    {
+     "box": [
+      420,
+      14,
+      20
+     ],
+     "at": [
+      0,
+      -52,
+      -12
+     ]
+    }
+   ]
+  },
+  {
+   "name": "dashboard",
+   "label": "Dashboard boven de sleuf",
+   "color": "#5a5e63",
+   "material": "ABS",
+   "at": [
+    0,
+    0,
+    -0.2
+   ],
+   "shapes": [
+    {
+     "box": [
+      420,
+      95,
+      46
+     ],
+     "at": [
+      0,
+      47.5,
+      33
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sleufwand",
+   "label": "Achterwand van de sleuf",
+   "color": "#3a3d41",
+   "material": "ABS",
+   "at": [
+    0,
+    0,
+    -0.2
+   ],
+   "shapes": [
+    {
+     "box": [
+      420,
+      4,
+      10
+     ],
+     "at": [
+      0,
+      82,
+      5
+     ]
+    }
+   ]
+  },
+  {
+   "name": "houtstrip",
+   "label": "Houtstrip",
+   "color": "#8a6748",
+   "material": "walnut",
+   "at": [
+    0,
+    0,
+    -0.2
+   ],
+   "shapes": [
+    {
+     "box": [
+      420,
+      70,
+      46
+     ],
+     "at": [
+      0,
+      -96,
+      -47
+     ]
+    }
+   ]
+  },
+  {
+   "name": "houder_metaal",
+   "label": "Rituals-houder: pin en beugel",
+   "color": "#b9bcc0",
+   "material": "aluminium",
+   "at": [
+    0,
+    -5.75,
+    22
+   ],
+   "joint": "houder_los",
+   "shapes": [
+    {
+     "cylinder": [
+      2.8,
+      19
+     ],
+     "turn": [
+      0,
+      90,
+      0
+     ]
+    },
+    {
+     "box": [
+      2,
+      9,
+      7
+     ],
+     "at": [
+      -9.5,
+      -3.6,
+      0
+     ]
+    },
+    {
+     "box": [
+      2,
+      9,
+      7
+     ],
+     "at": [
+      9.5,
+      -3.6,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "houder_schijf",
+   "label": "Rituals-houder: geurschijf",
+   "color": "#c9a46a",
+   "material": "metaal",
+   "at": [
+    0,
+    -5.75,
+    22
+   ],
+   "joint": "houder_los",
+   "shapes": [
+    {
+     "cylinder": [
+      40,
+      12
+     ],
+     "turn": [
+      90,
+      0,
+      0
+     ],
+     "at": [
+      0,
+      -13,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "houder_vulling",
+   "label": "Rituals-houder: vulling",
+   "color": "#f3efe6",
+   "at": [
+    0,
+    -5.75,
+    22
+   ],
+   "joint": "houder_los",
+   "opacity": 0.5,
+   "shapes": [
+    {
+     "cylinder": [
+      32,
+      1
+     ],
+     "turn": [
+      90,
+      0,
+      0
+     ],
+     "at": [
+      0,
+      -19.3,
+      0
+     ]
+    }
+   ]
+  }
+ ],
+ "sound": {
+  "material": "ABS tegen ABS; metalen pin van 2,8 tot 2,97 mm in een ABS C-clip met gat 2,95 en opening 2,25",
+  "click": {
+   "joint": "houder_los",
+   "at_mm": 1.5
+  },
+  "scrape": {
+   "joint": "klem_in",
+   "from_mm": 0,
+   "to_mm": 24
+  },
+  "note": "Geen tandwielen: schuifgeluid bij het insteken, korte plastic klik als de pin in de clip springt."
+ }
+}
