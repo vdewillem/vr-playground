@@ -166,7 +166,7 @@ export function createFieldNotes(opt) {
       if (!rt) { rt = new THREE.WebGLRenderTarget(SW, SH); rt.texture.colorSpace = THREE.SRGBColorSpace; }
       camera.updateMatrixWorld(); camera.matrixWorld.decompose(snapCam.position, snapCam.quaternion, sc); snapCam.updateMatrixWorld();
       const restore = prepSnap ? prepSnap(SW, SH) : null, prev = renderer.getRenderTarget(), xrOn = renderer.xr.enabled, bv = badge.visible;
-      badge.visible = false; renderer.xr.enabled = false; renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, snapCam);
+      badge.visible = false; renderer.xr.enabled = false; renderer.setRenderTarget(rt); renderer.clear(); renderer.render(opt.getScene ? opt.getScene() : scene, snapCam);
       const px = new Uint8Array(SW * SH * 4); renderer.readRenderTargetPixels(rt, 0, 0, SW, SH, px);
       renderer.setRenderTarget(prev); renderer.xr.enabled = xrOn; badge.visible = bv; if (restore) restore();
       const c = document.createElement('canvas'); c.width = SW; c.height = SH; const x = c.getContext('2d'), im = x.createImageData(SW, SH);
