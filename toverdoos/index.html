@@ -39,6 +39,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #bar button{border:1px solid var(--line);background:rgba(255,255,255,.06);border-radius:12px;padding:8px 13px;cursor:pointer;white-space:nowrap}
 #bar button:hover{background:rgba(255,255,255,.13)}
 #bar button:focus-visible,#q:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#modelsel{border:1px solid var(--line);background:rgba(255,255,255,.06);border-radius:12px;padding:8px 6px;cursor:pointer}#modelsel option{background:#15172a}
 #mic.on{background:var(--hot);border-color:var(--hot);color:#1a0b09;font-weight:700}
 #go{background:var(--gold)!important;color:#221a05;border-color:var(--gold)!important;font-weight:700}
 #vr[disabled]{opacity:.45;cursor:default}
@@ -50,6 +51,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
   <button type="button" id="mic" title="Ingedrukt houden en spreken (of spatiebalk)">🎤 Hou in</button>
   <input id="q" placeholder="Zeg of typ wat er moet bestaan…" aria-label="Opdracht">
   <button id="go">Tover</button>
+  <select id="modelsel" title="AI-model (in VR: A-knop, of zeg 'model sonnet')" aria-label="AI-model"></select>
   <button type="button" id="vr" disabled title="VR starten">VR</button>
 </form>
 
@@ -80,7 +82,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
     <button type="button">Tover mij op een onbewoond eiland in een ligstoel onder de zon, met een palmboom.</button>
   </div>
   <div id="pair"><label for="code">Code van het brein</label><input id="code" maxlength="4" autocomplete="off" spellcheck="false" placeholder="····"><span id="pairst">niet verbonden</span></div>
-  <div id="note">Open <a href="brein.html" target="_blank" rel="noopener">het brein</a> op je computer en typ hier zijn code. In VR: hou de trekker in en spreek, laat los om te toveren. Zonder brein werken alleen de twee voorbeelden.</div>
+  <div id="note">Open <a href="brein.html" target="_blank" rel="noopener">het brein</a> op je computer en typ hier zijn code. In VR: hou de trekker in en spreek, laat los om te toveren. De A-knop wisselt van AI-model. Zonder brein werken alleen de twee voorbeelden.</div>
   <div id="fieldnotes"></div>
   <div id="note"><a href="../">← VR Playground</a></div>
 </div></div>
@@ -384,14 +386,27 @@ const DEMO = {
     '{"op":"add","id":"meeuw","desc":"cirkelende meeuw","at":[0,7,-9],"parts":[{"s":"sphere","p":[0,0,0],"d":[0.2,0.16,0.5],"c":"#ffffff"},{"s":"box","p":[0.4,0.03,0],"d":[0.7,0.02,0.2],"c":"#e6e9ee","r":[0,0,12]},{"s":"box","p":[-0.4,0.03,0],"d":[0.7,0.02,0.2],"c":"#e6e9ee","r":[0,0,-12]},{"s":"cone","p":[0,0,-0.29],"d":[0.05,0.1,0.05],"c":"#ffb02e","r":[-90,0,0]}],"anim":{"type":"orbit","speed":0.35,"amp":6},"every":{"s":9,"do":[{"do":"sound","name":"squawk"}]}}',
     '{"op":"say","text":"Welkom op je eiland."}']
 };
+/* ---------- AI-model kiezen: A-knop in VR, de lijst op het scherm, of "model sonnet" zeggen ---------- */
+const MODELS = [['claude-haiku-5-5', 'Haiku', 'snelst'], ['claude-sonnet-5-6', 'Sonnet', 'mooier, trager'], ['claude-opus-5-6', 'Opus', 'mooist, traagst']];
+let modelI = Math.max(0, MODELS.findIndex(m => m[0] === localStorage.getItem('toverdoos-model')));
+MODELS.forEach(m => { const o = document.createElement('option'); o.value = m[0]; o.textContent = m[1]; $('modelsel').append(o); }); $('modelsel').value = MODELS[modelI][0];
+function setModel(i, tell = true, quiet = false) {
+  if (i < 0) return; modelI = i % MODELS.length; const m = MODELS[modelI]; $('modelsel').value = m[0];
+  try { localStorage.setItem('toverdoos-model', m[0]); } catch { }
+  if (tell) try { BR.conn?.send({ t: 'model', model: m[0] }); } catch { }
+  if (!quiet) { say(`Model: ${m[1]} (${m[2]})`); if (AC) SFX.click(); } hud();
+}
+$('modelsel').onchange = () => setModel(MODELS.findIndex(m => m[0] === $('modelsel').value));
+const modelWord = t => { const k = /^\W*(?:gebruik|neem|kies|zet|wissel naar|schakel naar)?\s*(?:het\s+)?(?:model\s+)?(?:op\s+)?(haiku|sonnet|opus)\W*$/i.exec(String(t || '')); return k ? MODELS.findIndex(m => m[1].toLowerCase() === k[1].toLowerCase()) : -1; };
+
 async function cast(cmd, voice) {
-  if (!voice) { cmd = String(cmd || '').trim(); if (cmd.length < 2) return; }
+  if (!voice) { cmd = String(cmd || '').trim(); if (cmd.length < 2) return; const mi = modelWord(cmd); if (mi >= 0) { setModel(mi); return; } }
   if (busy) { if (queue.length < 4) queue.push([cmd, voice]); return; }
   busy = true; $('busy').classList.add('on'); heard(voice ? '…' : cmd); hud(); audioOn();
   burst('stars', new THREE.Vector3(0, headY() - .3, -1.1), null); if (AC) SFX.magic();
   try {
     if (!voice && /^(wis|verwijder) alles|^alles weg/i.test(cmd)) { applyOp({ op: 'clear' }); applyOp({ op: 'env', sky: 'void', ground: 'grid', sea: false, ambient: 'none' }); }
-    else if (BR.status === 'on') { const p = buildPrompt(); const h = await brRequest(voice ? { t: 'voice', audio: voice.audio, mime: voice.mime, sys: p.sys, user: p.user } : { t: 'cmd', text: cmd, sys: p.sys, user: p.user }); history.push(h || cmd); }
+    else if (BR.status === 'on') { const p = buildPrompt(); const h = await brRequest(voice ? { t: 'voice', audio: voice.audio, mime: voice.mime, sys: p.sys, user: p.user, model: MODELS[modelI][0] } : { t: 'cmd', text: cmd, sys: p.sys, user: p.user, model: MODELS[modelI][0] }); history.push(h || cmd); }
     else if (!voice) { const k = /scheet/i.test(cmd) ? 'scheet' : /eiland/i.test(cmd) ? 'eiland' : null; if (k) { for (const l of DEMO[k]) { applyOp(JSON.parse(l)); await new Promise(r => setTimeout(r, 180)); } } else say('Geen brein verbonden: open brein.html op je computer.'); }
     else say('Geen brein verbonden: open brein.html op je computer.');
   } catch (e) { say(String(e?.message || e).slice(0, 110)); }
@@ -420,7 +435,8 @@ async function brConnect(code) {
 }
 function brMsg(d) {
   if (!d || typeof d !== 'object') return;
-  if (d.t === 'hi-back') { brSet('on'); return; }
+  if (d.t === 'hi-back') { brSet('on'); setModel(modelI, true, true); return; }
+  if (d.t === 'model') { setModel(MODELS.findIndex(m => m[0] === d.model), false, d.quiet); return; }
   if (d.t === 'ask') { begin(String(d.text || '')); return; }
   if (d.t === 'status') { BR.note = String(d.text || '').slice(0, 60); hud(); return; }
   const p = BR.pending.get(d.id); if (!p) return;
@@ -444,6 +460,7 @@ function hud() {
   const x = hudX; x.clearRect(0, 0, 1024, 256); x.fillStyle = 'rgba(14,15,28,.78)'; x.beginPath(); x.roundRect(4, 4, 1016, 248, 40); x.fill();
   x.font = '700 44px system-ui,sans-serif'; x.textBaseline = 'middle'; x.fillStyle = busy ? '#ffc94d' : listening ? '#ff6b5e' : '#a9a395';
   x.fillText(busy ? '✦ aan het toveren…' + (BR.note ? ' ' + BR.note : '') : listening ? '● ik luister — laat los om te toveren' : BR.status === 'on' ? '○ hou de trekker in en spreek' : '✕ geen brein: open brein.html', 40, 64);
+  x.font = '600 34px system-ui,sans-serif'; x.fillStyle = '#a9a395'; x.textAlign = 'right'; x.fillText('Ⓐ ' + MODELS[modelI][1], 984, 64); x.textAlign = 'left';
   x.font = 'italic 40px system-ui,sans-serif'; x.fillStyle = '#f4efe6'; const l1 = partial || (lastHeard ? '“' + lastHeard + '”' : ''); x.fillText(l1.length > 46 ? '…' + l1.slice(-45) : l1, 40, 132);
   x.font = '600 40px system-ui,sans-serif'; x.fillStyle = '#ffc94d'; x.fillText(sayT > 0 ? lastSay.slice(0, 46) : '', 40, 198); hudTex.needsUpdate = true;
 }
@@ -517,7 +534,7 @@ try { notes = createFieldNotes({ game: 'toverdoos', renderer, scene, camera, get
 
 /* ---------- lus ---------- */
 const hp = new THREE.Vector3(), hd = new THREE.Vector3(), hudPos = new THREE.Vector3(0, 1, -1);
-let last = performance.now();
+let last = performance.now(), aHeld = false;
 renderer.setAnimationLoop(() => {
   const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now; clock += dt;
   sky.position.copy(camera.getWorldPosition(hp)); clouds.rotation.y += dt * .004;
@@ -546,6 +563,7 @@ renderer.setAnimationLoop(() => {
   }
   for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.life -= dt; if (b.life <= 0) { scene.remove(b.m); b.m.material.dispose(); bits.splice(i, 1); continue; } b.v.y += b.g * dt; b.v.multiplyScalar(1 - dt * .8); b.m.position.addScaledVector(b.v, dt); if (b.grow) b.m.scale.multiplyScalar(1 + dt * .9); b.m.material.opacity = Math.min(b.o, b.life * 2 * b.o); }
   if (hudMesh.visible) { camera.getWorldPosition(hp); camera.getWorldDirection(hd); hd.y = 0; hd.normalize(); const target = hp.clone().addScaledVector(hd, .95); target.y = hp.y - .42; hudPos.lerp(target, Math.min(1, dt * 2.2)); hudMesh.position.copy(hudPos); hudMesh.lookAt(hp); }
+  { const xs = renderer.xr.getSession(); if (xs) for (const src of xs.inputSources) if (src.handedness === 'right' && src.gamepad) { const a = !!src.gamepad.buttons[4]?.pressed; if (a && !aHeld) setModel(modelI + 1); aHeld = a; } }
   if (notes) { const xs = renderer.xr.getSession(); if (xs) for (const src of xs.inputSources) if (src.handedness === 'left' && src.gamepad) notes.button(!!src.gamepad.buttons[4]?.pressed, src); notes.frame(dt); }
   renderer.render(scene, camera);
 });
@@ -556,7 +574,7 @@ if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window
 { const c = (localStorage.getItem('toverdoos-code') || localStorage.getItem('fieldnotes-code') || (LOCALB ? 'TEST' : '')).toUpperCase(); $('code').value = c; if (validCode(c)) brConnect(c);
   $('code').addEventListener('input', () => { const v = $('code').value.toUpperCase().trim(); if (validCode(v)) { try { localStorage.setItem('toverdoos-code', v); } catch { } brConnect(v); } else if (!v) { brClose(); BR.code = ''; brSet('off'); } });
   $('code').addEventListener('keydown', e => e.stopPropagation()); }
-window.__tv = { cast, things, applyOp, DEMO, setEnv, BR };
+window.__tv = { cast, things, applyOp, DEMO, setEnv, BR, setModel, get model() { return MODELS[modelI][0]; } };
 </script>
 </body>
 </html>

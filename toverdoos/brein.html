@@ -40,6 +40,7 @@ button.main{background:var(--gold);color:#221a05;border-color:var(--gold);font-w
   <div class="row" style="margin-top:10px"><label for="model">Model</label>
     <select id="model"><option value="claude-haiku-5-5">Haiku 5.5 — snelst</option><option value="claude-sonnet-5-6">Sonnet 5.6 — mooier, trager</option><option value="claude-opus-5-6">Opus 5.6 — mooist, traagst</option></select>
     <span id="keyst" class="st"></span></div>
+  <p>Het model kies je ook in de bril (A-knop, of zeg "model sonnet").</p>
   <p>De sleutel maak je op <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. Hij blijft alleen in deze browser staan en gaat alleen naar api.anthropic.com. Verbruik wordt per opdracht aangerekend op die sleutel, los van je Claude-abonnement.</p>
 </section>
 
@@ -64,7 +65,9 @@ const st = (el, t, c = '') => { $(el).textContent = t; $(el).className = 'st ' +
 
 /* ---------- instellingen ---------- */
 $('key').value = pref('key', ''); $('key').onchange = () => { setPref('key', $('key').value.trim()); st('keyst', ''); };
-$('model').value = pref('model', 'claude-haiku-5-5'); if (!$('model').value) $('model').value = 'claude-haiku-5-5'; $('model').onchange = () => setPref('model', $('model').value);
+$('model').value = pref('model', 'claude-haiku-5-5'); if (!$('model').value) $('model').value = 'claude-haiku-5-5'; $('model').onchange = () => { setPref('model', $('model').value); everyone({ t: 'model', model: $('model').value }); };
+const knownModel = m => [...$('model').options].some(o => o.value === m);
+function useModel(m) { if (!knownModel(m)) return; if ($('model').value !== m) log('model', m); $('model').value = m; setPref('model', m); }
 $('asrm').value = pref('asr', localStorage.getItem('fieldnotes-model2') || 'onnx-community/whisper-large-v3-turbo'); if (!$('asrm').value) $('asrm').value = 'onnx-community/whisper-large-v3-turbo';
 $('asrm').onchange = () => { setPref('asr', $('asrm').value); asr = null; getAsr().catch(() => { }); };
 
@@ -119,11 +122,11 @@ async function transcribe(audio, mime) {
 getAsr().catch(() => { });
 
 /* ---------- de AI: antwoord stroomt binnen, elke regel gaat meteen naar de bril ---------- */
-async function llm(sys, user, onLine) {
+async function llm(sys, user, onLine, model) {
   const key = $('key').value.trim(); if (!key) throw new Error('Het brein heeft nog geen API-sleutel.');
   const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-    body: JSON.stringify({ model: $('model').value, max_tokens: 4096, stream: true, system: [{ type: 'text', text: sys, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: user }] }) });
+    body: JSON.stringify({ model: knownModel(model) ? model : $('model').value, max_tokens: 4096, stream: true, system: [{ type: 'text', text: sys, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: user }] }) });
   if (!r.ok) { let m = 'HTTP ' + r.status; try { const j = await r.json(); m = j.error?.message || m; } catch { } throw new Error(r.status === 401 ? 'De API-sleutel wordt geweigerd.' : 'AI-fout: ' + m); }
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', done = 0;
   const flush = final => { let i; while ((i = text.indexOf('\n', done)) >= 0 || (final && done < text.length)) { const end = i >= 0 ? i : text.length, line = text.slice(done, end); done = end + 1; const a = line.indexOf('{'), b = line.lastIndexOf('}'); if (a >= 0 && b > a) { try { onLine(JSON.parse(line.slice(a, b + 1))); } catch { } } if (i < 0) break; } };
@@ -141,16 +144,20 @@ let chain = Promise.resolve();
 function onMsg(d, out) {
   if (!d || typeof d !== 'object') return;
   if (d.t === 'hi') { out({ t: 'hi-back' }); if (LOCAL) st('linkst', '● spel verbonden (lokale test)', 'ok'); return; }
+  if (d.t === 'model') { useModel(d.model); return; }
   if (d.t !== 'cmd' && d.t !== 'voice') return;
   chain = chain.then(async () => {
     const t0 = performance.now(); let first = 0, n = 0;
     try {
       let text = d.text;
-      if (d.t === 'voice') { text = await transcribe(d.audio, d.mime); out({ t: 'heard', id: d.id, text }); }
+      if (d.model) useModel(d.model);
+      if (d.t === 'voice') { text = await transcribe(d.audio, d.mime); out({ t: 'heard', id: d.id, text });
+        const k = /^\W*(?:gebruik|neem|kies|zet|wissel naar|schakel naar)?\s*(?:het\s+)?(?:model\s+)?(?:op\s+)?(haiku|sonnet|opus)\W*$/i.exec(text);
+        if (k) { const m = [...$('model').options].find(o => o.value.includes(k[1].toLowerCase())).value; useModel(m); out({ t: 'model', model: m }); out({ t: 'done', id: d.id }); return; } }
       log('opdracht', text);
       const user = String(d.user || '').replace('{{CMD}}', String(text).replace(/"/g, "'").slice(0, 400));
-      await llm(String(d.sys || ''), user, op => { if (!first) first = performance.now() - t0; n++; out({ t: 'op', id: d.id, op }); });
-      out({ t: 'done', id: d.id }); log('klaar', `${n} regels, eerste na ${Math.round(first)} ms, alles na ${Math.round(performance.now() - t0)} ms`);
+      await llm(String(d.sys || ''), user, op => { if (!first) first = performance.now() - t0; n++; out({ t: 'op', id: d.id, op }); }, d.model);
+      out({ t: 'done', id: d.id }); log('klaar', `${$('model').selectedOptions[0].textContent.split(' ')[0]}: ${n} regels, eerste na ${Math.round(first)} ms, alles na ${Math.round(performance.now() - t0)} ms`);
     } catch (e) { log('fout', e.message || e); out({ t: 'err', id: d.id, msg: String(e.message || e).slice(0, 140) }); }
   });
 }
