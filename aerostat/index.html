@@ -402,8 +402,13 @@ function shoalUpdate(dt){const T=U.uT.value;for(const s of shoals){s.rings.forEa
 // a thunderstorm that drifts across the map: gusts, rain (catch it with rain barrels) and lightning
 const STORM={x:0,z:0,r:260,in:0};
 const stormG=new THREE.Group();scene.add(stormG);
-{const b=SB();for(let i=0;i<1100;i++){const a=rr(0,6.283),q=STORM.r*Math.sqrt(R()),y=rr(0,170)*(1-q/STORM.r*0.5);b.add(Math.cos(a)*q,380+y,Math.sin(a)*q,mulc([0.07,0.075,0.09],0.6+0.9*(y/170)),rr(40,75))}
-  stormG.add(solid(b,SPV,{uDen:{value:0.0004},uMax:{value:160}}));
+{const b=SB();for(let i=0;i<1500;i++){const a=rr(0,6.283),q=STORM.r*Math.sqrt(R()),lump=0.75+0.35*Math.sin(a*3+1)+0.2*Math.sin(a*7),f=R(),y=f*175*lump*(1-Math.pow(q/STORM.r,2)*0.7);
+    b.add(Math.cos(a)*q,380+y,Math.sin(a)*q,mulc([0.10,0.11,0.135],(0.45+1.5*(y/175))*rr(0.8,1.2)),rr(30,62))}
+  const cl=solid(b,SPV,{uDen:{value:0.0004},uMax:{value:170}});
+  cl.material.fragmentShader=`uniform vec3 uFog;varying vec3 vC;varying float vF;${GAM}
+   void main(){vec2 c=gl_PointCoord*2.-1.;float r=dot(c,c);if(r>1.)discard;float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+    float al=1.-smoothstep(0.05,0.95,r)+(n-0.5)*0.35;if(al<0.12)discard;gl_FragColor=vec4(gam(mix(vC*(1.-0.25*c.y),uFog,vF)),clamp(al,0.,1.));}`;
+  stormG.add(cl);
   const r=SB(),RS=[];for(let i=0;i<2600;i++){const a=rr(0,6.283),q=STORM.r*0.85*Math.sqrt(R());r.add(Math.cos(a)*q,0,Math.sin(a)*q,[0.22,0.25,0.3],rr(0.25,0.5));RS.push(R())}
   const RV=`attribute vec3 color;attribute float size,aR;uniform float uH,uT,uMax;varying vec3 vC;varying float vF;
    void main(){vec3 p=position;p.y=380.-mod(uT*28.+aR*380.,380.);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
@@ -733,7 +738,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
   if(msgT>0){msgT-=dt;msg.material.opacity=Math.min(1,msgT);msg.visible=msgT>0}
   sky.position.copy(Z.position);
   notes.frame(dt);
-  renderer.render(scene,camera)});
+  renderer.render(scene,camera);if(!xr){const gl=renderer.getContext(),cc=gl.getParameter(gl.COLOR_CLEAR_VALUE);gl.colorMask(false,false,false,true);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);gl.colorMask(true,true,true,true);gl.clearColor(cc[0],cc[1],cc[2],cc[3])}});
 </script>
 </body>
 </html>
