@@ -82,7 +82,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
     <button type="button">Tover mij op een onbewoond eiland in een ligstoel onder de zon, met een palmboom.</button>
   </div>
   <div id="pair"><label for="code">Code van het brein</label><input id="code" maxlength="4" autocomplete="off" spellcheck="false" placeholder="····"><span id="pairst">niet verbonden</span></div>
-  <div id="note">Open <a href="brein.html" target="_blank" rel="noopener">het brein</a> op je computer en typ hier zijn code. In VR: hou de trekker in en spreek, laat los om te toveren. De A-knop wisselt van AI-model. Zonder brein werken alleen de twee voorbeelden.</div>
+  <div id="note">Open <a href="brein.html" target="_blank" rel="noopener">het brein</a> op je computer en typ hier zijn code. In VR: hou de trekker in en spreek, laat los om te toveren. Duimstick naar voren = wijzen en springen, opzij = draaien. Grijpknop = vastnemen; met iets in je hand gebruikt de trekker het. A wisselt van AI-model. Zonder brein werken alleen de twee voorbeelden.</div>
   <div id="fieldnotes"></div>
   <div id="note"><a href="../">← VR Playground</a></div>
 </div></div>
@@ -271,7 +271,8 @@ function addThing(spec, quiet) {
   const at = V(spec.at), r = V(spec.rot); g.position.set(...at); g.rotation.set(rad(r[0]), rad(r[1]), rad(r[2]));
   const s = Math.max(.01, num(spec.scale, 1)); g.scale.setScalar(old || quiet ? s : .001); g.userData.id = id; world.add(g);
   const box = new THREE.Box3().setFromObject(body); const size = box.getSize(new THREE.Vector3());
-  const t = { spec, group: g, body, base: g.position.clone(), baseRot: g.rotation.clone(), s, born: old || quiet ? -9 : clock, vel: new THREE.Vector3(...V(spec.vel)), phys: !!spec.phys, half: Math.max(.03, (size.y / 2) * s), bottom: -box.min.y * s, ttl: num(spec.ttl, 0), pressed: -9, inside: false, everyT: num(spec.every?.s, 0), held: null };
+  const t = { spec, group: g, body, base: g.position.clone(), baseRot: g.rotation.clone(), s, born: old || quiet ? -9 : clock, vel: new THREE.Vector3(...V(spec.vel)), phys: !!spec.phys, half: Math.max(.03, (size.y / 2) * s), bottom: -box.min.y * s, ttl: num(spec.ttl, 0), pressed: -9, inside: false, everyT: num(spec.every?.s, 0), held: null,
+    bullet: !!spec.bullet, grav: num(spec.grav, spec.bullet ? 0 : 1), rad: Math.max(.04, size.length() / 2 * s), cy: (box.min.y + box.max.y) / 2 * s, tool: !!spec.on?.use, owner: null, hitT: -9, relT: -9, grabM: null };
   things.set(id, t); return t;
 }
 /* deeltjes */
@@ -286,23 +287,52 @@ function burst(kind, pos, c, n = 24) {
   }
 }
 
+/* ---------- het kader van de speler: de AI rekent altijd vanuit waar je nu staat en kijkt ---------- */
+const F = { x: 0, z: 0, yaw: 0 };
+function frameNow() { const p = camera.getWorldPosition(new THREE.Vector3()), d = camera.getWorldDirection(new THREE.Vector3()); F.x = p.x; F.z = p.z; if (Math.hypot(d.x, d.z) > .05) F.yaw = Math.atan2(-d.x, -d.z); }
+const toWorld = a => { const c = Math.cos(F.yaw), n = Math.sin(F.yaw); return [F.x + a[0] * c + a[2] * n, a[1], F.z - a[0] * n + a[2] * c]; };
+const toLocal = p => { const c = Math.cos(F.yaw), n = Math.sin(F.yaw), dx = p.x - F.x, dz = p.z - F.z; return [dx * c - dz * n, p.y, dx * n + dz * c]; };
+const yawDeg = () => F.yaw * 180 / Math.PI;
+
+/* ---------- niets door elkaar: een nieuw ding dat in een ander ding of in jou zou staan, schuift naar de dichtste vrije plek ---------- */
+const bA = new THREE.Box3(), bB = new THREE.Box3();
+// a tree's crown may hang over a crate: things are compared part by part, not as one big box
+function shape(t) { const whole = new THREE.Box3(), parts = []; t.body.traverse(o => { if (o.isMesh && !o.material.map) { const b = new THREE.Box3().setFromObject(o); parts.push(b); whole.union(b); } }); return { whole, parts }; }
+const cut = (a, b, dx, dz) => Math.min(a.max.x + dx, b.max.x) - Math.max(a.min.x + dx, b.min.x) > .04 && Math.min(a.max.z + dz, b.max.z) - Math.max(a.min.z + dz, b.min.z) > .04 && Math.min(a.max.y, b.max.y) - Math.max(a.min.y, b.min.y) > .04;
+function makeRoom(t) {
+  const sp = t.spec; if (sp.over || t.bullet || sp.anim?.type === 'orbit') return;
+  t.group.scale.setScalar(t.s); t.group.updateMatrixWorld(true); const me = shape(t), sz = me.whole.getSize(new THREE.Vector3());
+  if (!me.parts.length || sz.y < .07 || Math.max(sz.x, sz.z) > 6) return;               // rugs, puddles and whole landscapes may lie under other things
+  const hp2 = camera.getWorldPosition(new THREE.Vector3()), others = [];
+  for (const u of things.values()) { if (u === t || u.bullet || u.held || !u.group.visible || u.spec.anim?.type === 'orbit') continue; const sh = shape(u), z = sh.whole.getSize(new THREE.Vector3()); if (!sh.parts.length || z.y < .07 || Math.max(z.x, z.z) > 6) continue; others.push(sh); }
+  const seat = sp.seat || (/stoel|zetel|bank|sofa|bed|troon|kruk|hangmat|seat|chair|lounger|couch|throne/i.test(sp.id + ' ' + (sp.desc || '')) && Math.hypot(t.group.position.x - hp2.x, t.group.position.z - hp2.z) < .5); if (seat) sp.seat = true;
+  if (!seat) { const b = new THREE.Box3(new THREE.Vector3(hp2.x - .24, 0, hp2.z - .24), new THREE.Vector3(hp2.x + .24, hp2.y + .1, hp2.z + .24)); others.push({ whole: b, parts: [b] }); }
+  const hitAt = (dx, dz) => { for (const o of others) { if (!cut(me.whole, o.whole, dx, dz)) continue; for (const a of me.parts) for (const b of o.parts) if (cut(a, b, dx, dz)) return o; } return null; };
+  const first = hitAt(0, 0); if (!first) return;
+  const c0 = me.whole.getCenter(new THREE.Vector3()), c1 = first.whole.getCenter(new THREE.Vector3()); let away = Math.atan2(c0.z - c1.z, c0.x - c1.x); if (Math.hypot(c0.x - c1.x, c0.z - c1.z) < .02) away = Math.atan2(c0.z - hp2.z, c0.x - hp2.x) + Math.PI / 2;
+  for (let r = .1; r < 5; r += .1) for (let k = 0; k < 16; k++) { const a = away + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * Math.PI / 8, dx = Math.cos(a) * r, dz = Math.sin(a) * r;
+    if (!hitAt(dx, dz)) { t.group.position.x += dx; t.group.position.z += dz; t.base.copy(t.group.position); sp.at = t.group.position.toArray(); return; } }
+}
+
 /* ---------- acties ---------- */
 const tmp = new THREE.Vector3();
-function run(actions, self) {
+function run(actions, self, hit) {
   (Array.isArray(actions) ? actions : [actions]).slice(0, 12).forEach(a => {
     if (!a || typeof a !== 'object') return;
-    const target = a.id ? things.get(String(a.id)) : self;
+    const target = a.id === '$target' ? hit : a.id ? things.get(String(a.id)) : self; if (a.id && !target) { if (a.do !== 'sound' && a.do !== 'say' && a.do !== 'env') return; }
     const where = () => (target ? target.group.getWorldPosition(tmp).clone().add(new THREE.Vector3(0, target.half, 0)) : new THREE.Vector3(0, 1, -1));
     switch (a.do) {
       case 'sound': playSound(a); break;
       case 'say': say(a.text); break;
       case 'particles': burst(a.kind, a.at ? new THREE.Vector3(...V(a.at)) : where(), a.c); break;
-      case 'spawn': { if (!a.thing) break; const sp = JSON.parse(JSON.stringify(a.thing)); sp.id = (sp.id || 'spawn') + '_' + Math.random().toString(36).slice(2, 6); const o = V(sp.at); const b = self && a.rel !== false ? self.group.position : new THREE.Vector3(); sp.at = [b.x + o[0], b.y + o[1], b.z + o[2]];
-        if (a.vel) { const v = V(a.vel), j = num(a.spread, .3); sp.vel = [v[0] + (Math.random() - .5) * j * 2, v[1] + (Math.random() - .5) * j, v[2] + (Math.random() - .5) * j * 2]; sp.phys = true; } if (!sp.ttl) sp.ttl = 20; addThing(sp); break; }
+      case 'spawn': { if (!a.thing) break; const sp = JSON.parse(JSON.stringify(a.thing)); sp.id = (sp.id || 'spawn') + '_' + Math.random().toString(36).slice(2, 6);
+        const rel = self && a.rel !== false, q = rel ? self.group.quaternion : new THREE.Quaternion(), o = new THREE.Vector3(...V(sp.at)); if (rel) o.multiplyScalar(self.s).applyQuaternion(q).add(self.group.position); sp.at = o.toArray();
+        if (a.vel || sp.bullet) { const j = num(a.spread, sp.bullet ? .02 : .3), v = new THREE.Vector3(...V(a.vel, [0, 0, -25])); v.x += (Math.random() - .5) * j * 2; v.y += (Math.random() - .5) * j; v.z += (Math.random() - .5) * j * 2; v.applyQuaternion(q); sp.vel = v.toArray(); sp.phys = true; }
+        if (!sp.ttl) sp.ttl = sp.bullet ? 5 : 20; sp.over = true; const n = addThing(sp); if (n) { n.owner = self || null; if (rel) { n.group.quaternion.copy(q); n.baseRot.copy(n.group.rotation); } n.born = -9; } break; }
       case 'remove': if (target) removeThing(target.spec.id); break;
       case 'set': if (target) applySet(target.spec.id, a); break;
       case 'toggle': if (target) target.group.visible = !target.group.visible; break;
-      case 'launch': if (target) { target.phys = true; target.vel.set(...V(a.vel, [0, 4, 0])); } break;
+      case 'launch': if (target) { target.phys = true; target.vel.set(...V(a.vel, [0, 4, 0])); if (self) target.vel.applyQuaternion(self.group.quaternion); } break;
       case 'env': setEnv(a); break;
       case 'clear': [...things.keys()].forEach(k => removeThing(k)); break;
     }
@@ -322,13 +352,13 @@ function applyOp(o) {
   if (!o || typeof o !== 'object') return;
   switch (o.op) {
     case 'env': setEnv(o); break;
-    case 'add': { const t = addThing(o); if (t) burst('stars', t.group.position.clone().add(new THREE.Vector3(0, t.half, 0)), null); if (AC) osc('sine', 700 + Math.random() * 500, 1500, .09, .06); break; }
-    case 'set': applySet(o.id, o); break;
+    case 'add': { const fresh = !things.has(String(o.id)); o.at = toWorld(V(o.at)); { const r = V(o.rot); o.rot = [r[0], r[1] + yawDeg(), r[2]]; } const t = addThing(o); if (t && fresh) makeRoom(t); if (t) burst('stars', t.group.position.clone().add(new THREE.Vector3(0, t.half, 0)), null); if (AC) osc('sine', 700 + Math.random() * 500, 1500, .09, .06); break; }
+    case 'set': if (o.at) o.at = toWorld(V(o.at)); if (o.rot) { const r = V(o.rot); o.rot = [r[0], r[1] + yawDeg(), r[2]]; } applySet(o.id, o); break;
     case 'remove': removeThing(String(o.id)); break;
     case 'clear': [...things.keys()].forEach(k => removeThing(k)); break;
     case 'say': say(o.text); break;
     case 'sound': playSound(o); break;
-    case 'particles': burst(o.kind, new THREE.Vector3(...V(o.at, [0, 1.2, -1.2])), o.c); break;
+    case 'particles': burst(o.kind, new THREE.Vector3(...toWorld(V(o.at, [0, 1.2, -1.2]))), o.c); break;
   }
   saveState();
 }
@@ -338,25 +368,29 @@ let busy = false; const queue = [], history = [];
 const headY = () => camera.getWorldPosition(tmp).y;
 const SYS = `You are the world engine of a voice-driven VR sandbox. The player says what should exist; you answer ONLY with newline-delimited JSON ops (one compact JSON object per line, no markdown, no prose). Lines are rendered the instant they stream in, so output the most visible things first: "env" line first (if the setting changes), then big/near objects, then details. Be quick and compact: a typical answer is 2-10 lines.
 
-WORLD: meters, Y up, ground at y=0. Player is at [0,0,0] facing -Z, usually seated; the PLAYER line of each request gives posture and head height H; hands reach ~0.6 m. The player does not walk: put what matters within sight in front (-Z), scenery all around. Never put geometry through the player's head.
-If the player wants to sit/lie in or on something, build it under them at [0,0,0] with the seat surface at y≈H-0.72 and a backrest behind (+Z), nothing in front of the face.
-Things the player must touch (buttons, levers, toys) go within reach: around [0,H-0.45,-0.42], on a pedestal or floating. A button = a base plus a coloured cap, 0.1-0.16 m wide.
+WORLD: meters, Y up, ground at y=0. The player can walk and teleport, so EVERY coordinate you read or write is in the player's frame of this moment: the player is at [0,0,0] facing -Z. The PLAYER line of each request gives posture and head height H; hands reach ~0.6 m. Put what matters within sight in front (-Z), scenery all around. Never put geometry through the player's head.
+If the player wants to sit/lie in or on something, build it under them at [0,0,0] with \"seat\":true, the seat surface at y≈H-0.72 and a backrest behind (+Z), nothing in front of the face.
+Things the player must touch (buttons, levers, toys) go within reach, 0.35-0.5 m away at height ≈H-0.45, on a pedestal or floating. A button = a base plus a coloured cap, 0.1-0.16 m wide.
+NO OVERLAPS: the scene list gives every thing's position and size [w,h,d]. Before placing, find a free spot: leave a gap to every existing thing (also to the seat the player sits in: put a button beside or in front of the armrest, not inside the chair) and spread things over an arc instead of stacking them on one spot. Only when a thing really belongs on or in another (hat on a head, vase on a table) add \"over\":true and compute its y from that thing's height.
 
 OPS
 {"op":"env","sky":"day|sunset|night|space|overcast|underwater|void","ground":"sand|grass|snow|rock|wood|moon|dirt|lava|ice|stone|carpet|grid|none","sea":true|false,"size":ground radius m (island ≈ 6-10),"ambient":"waves|wind|birds|crickets|rain|fire|underwater|space|city|none","sunAz":deg,"sunEl":deg,"fog":0-0.1}
-{"op":"add","id":"short_unique","desc":"3 words","at":[x,y,z],"rot":[rx,ry,rz deg],"scale":1,"parts":[...],"anim":{...},"on":{"press":[actions]},"every":{"s":seconds,"do":[actions]},"phys":false,"grab":false,"light":{"c":"#ffcc88","i":1.5,"r":6,"p":[0,1,0]}}
+{"op":"add","id":"short_unique","desc":"3 words","at":[x,y,z],"rot":[rx,ry,rz deg],"scale":1,"parts":[...],"anim":{...},"on":{"press":[actions],"use":[actions],"hit":[actions]},"every":{"s":seconds,"do":[actions]},"phys":false,"grab":false,"over":false,"seat":false,"light":{"c":"#ffcc88","i":1.5,"r":6,"p":[0,1,0]}}
   at = where the thing's origin stands (origin on the ground => parts have positive y). Re-using an id replaces that thing.
   part = {"s":"box|sphere|cyl|cone|pyramid|capsule|torus|plane|disc|text","p":[x,y,z] centre rel. to thing,"d":[width,height,depth] full size in m,"r":[deg],"c":"#hex","e":glow 0-2,"o":opacity,"m":metal 0-1,"top":cyl top/bottom ratio,"th":torus tube ratio,"t":"text","h":text height}
   Build recognisable low-poly models from 3-16 parts. Use real-world sizes. cyl/cone axis is Y; rotate to lay them down.
   anim = {"type":"spin|bob|sway|pulse|orbit|wobble","speed":1,"amp":0.1,"axis":"x|y|z"}  (sway/wobble amp in degrees; orbit amp = radius, it circles around "at" and faces forward: good for birds, fish, planets)
-  phys:true => falls, bounces on ground. grab:true => player can pick up and throw it.
+  phys:true => falls, bounces on ground. grab:true => player can pick it up (grip button), carry and throw it.
+  HAND TOOLS (gun, water pistol, magic wand, hose, spray can, flashlight, hammer): "grab":true plus "on":{"use":[actions]}. Model the tool with its GRIP AT THE THING'S ORIGIN and pointing along -Z (barrel or tip toward -Z), real size, and let it float within reach at about [0.25,H-0.35,-0.4]. The player grips it, aims with the hand and pulls the trigger: the use actions run on every pull.
+  Shooting = in "use": a sound plus {"do":"spawn","thing":{"id":"kogel","bullet":true,"at":[0,0.03,-0.45] (the muzzle, in the tool's own coords),"parts":[one or two small bright parts],"on":{"hit":[{"do":"particles","kind":"sparks"},{"do":"sound","name":"thud"}]}},"vel":[0,0,-30]}.
+  bullet:true => flies straight ("grav":1 for an arc, e.g. water or arrows; speed 8-40 m/s), vanishes on impact, runs its own on.hit (there "id":"$target" is the thing that was hit, e.g. {"do":"remove","id":"$target"} or {"do":"set","id":"$target","c":"#ff0000"}), runs the TARGET's on.hit, and knocks targets over that have grab or phys. When the player asks for something to shoot with, also give them something to shoot at if the scene has nothing: a few targets 4-10 m away with "grab":true or "on":{"hit":[...]}.
 {"op":"set","id":"x", any of at/rot/scale/parts/anim/on/every/phys, "c":"#hex" recolour}
 {"op":"remove","id":"x"}   {"op":"clear"}
 {"op":"say","text":"max 8 Dutch words"}  (optional, at most one, as last line)
-ACTIONS (in on.press / every.do; they apply to the thing itself unless "id" is given)
+ACTIONS (in on.press / on.use / on.hit / every.do; they apply to the thing itself unless "id" is given)
 {"do":"sound","name":"fart|beep|click|pop|ding|bell|boing|laser|boom|splash|whoosh|buzz|quack|meow|bark|moo|squawk|chirp|horn|tada|fail|coin|drum|snare|magic|zap|thud|scream|snore"} or {"do":"sound","notes":[midi...],"dur":0.2,"wave":"square"} or {"do":"sound","f":[fromHz,toHz],"dur":0.4,"wave":"sawtooth"}
 {"do":"particles","kind":"confetti|smoke|sparks|bubbles|fire|hearts|stars|gas|snow|water","c":"#hex"}
-{"do":"spawn","thing":{add-spec; "at" is relative to the spawner},"vel":[x,y,z],"spread":0.3}  {"do":"launch","id":"x","vel":[0,5,0]}
+{"do":"spawn","thing":{add-spec; "at" and the "vel" below are in the spawner's own position and orientation},"vel":[x,y,z],"spread":0.3}  {"do":"launch","id":"x","vel":[0,5,0]}
 {"do":"set","id":"x",...}  {"do":"toggle","id":"x"}  {"do":"remove","id":"x"}  {"do":"say","text":".."}  {"do":"env",...}
 Combine actions for comedy and juice (sound + particles + motion).
 
@@ -368,9 +402,10 @@ EXAMPLE (for H=1.15; adapt heights to the real H)  player: "een rode knop die to
 Keep what exists unless asked otherwise; a request for a whole new place starts with {"op":"clear"}. Anything unsafe or impossible: make a harmless funny version.`;
 function buildPrompt() {
   const H = +headY().toFixed(2), seated = H < 1.35;
-  const list = [...things.values()].slice(-60).map(t => `${t.spec.id} @[${t.group.position.toArray().map(n => +n.toFixed(1))}]${t.spec.desc ? ' ' + String(t.spec.desc).slice(0, 40) : ''}`).join('\n') || '(leeg)';
+  frameNow(); const sz = new THREE.Vector3();
+  const list = [...things.values()].filter(t => !t.bullet && !t.spec.ttl).slice(-60).map(t => { new THREE.Box3().setFromObject(t.body).getSize(sz); return `${t.spec.id} @[${toLocal(t.group.position).map(n => +n.toFixed(1))}] size[${sz.toArray().map(n => +n.toFixed(1))}]${t.held ? ' (in hand)' : ''}${t.spec.desc ? ' ' + String(t.spec.desc).slice(0, 40) : ''}`; }).join('\n') || '(leeg)';
   return { sys: SYS, user: `PLAYER: ${seated ? 'SEATED' : 'standing'}, head height H=${H} m.
-CURRENT SCENE (sky=${env.sky}, ground=${env.ground}${env.sea ? ', sea' : ''}):
+CURRENT SCENE, in the player's frame (sky=${env.sky}, ground=${env.ground}${env.sea ? ', sea' : ''}):
 ${list}
 RECENT REQUESTS: ${history.slice(-4).join(' | ') || '-'}
 Player says (Dutch): "{{CMD}}"` };
@@ -380,7 +415,7 @@ function feeder() { let done = 0; return (text, final) => { let i; while ((i = t
 const DEMO = {
   scheet: ['{"op":"add","id":"scheetknop","desc":"rode scheetknop","at":[0,0,-0.42],"parts":[{"s":"cyl","p":[0,0.33,0],"d":[0.09,0.66,0.09],"c":"#55586a","m":0.6},{"s":"cyl","p":[0,0.67,0],"d":[0.24,0.04,0.24],"c":"#2b2d3a"},{"s":"cyl","p":[0,0.71,0],"d":[0.15,0.05,0.15],"c":"#e5252a","e":0.3},{"s":"text","p":[0,0.5,0.06],"t":"NIET DUWEN","h":0.035,"c":"#ffc94d"}],"on":{"press":[{"do":"sound","name":"fart"},{"do":"particles","kind":"gas"}]}}', '{"op":"say","text":"Duw maar. Op eigen risico."}'],
   eiland: ['{"op":"clear"}', '{"op":"env","sky":"day","ground":"sand","sea":true,"size":7,"ambient":"waves","sunAz":40,"sunEl":55}',
-    '{"op":"add","id":"ligstoel","desc":"houten ligstoel","at":[0,0,0.1],"parts":[{"s":"box","p":[0,0.36,-0.25],"d":[0.62,0.05,1.1],"c":"#f4f1e6","r":[8,0,0]},{"s":"box","p":[0,0.62,0.5],"d":[0.62,0.05,0.75],"c":"#2f8fd0","r":[-55,0,0]},{"s":"box","p":[-0.3,0.18,-0.6],"d":[0.05,0.36,0.05],"c":"#9c6b3d"},{"s":"box","p":[0.3,0.18,-0.6],"d":[0.05,0.36,0.05],"c":"#9c6b3d"},{"s":"box","p":[-0.3,0.2,0.3],"d":[0.05,0.4,0.05],"c":"#9c6b3d"},{"s":"box","p":[0.3,0.2,0.3],"d":[0.05,0.4,0.05],"c":"#9c6b3d"}]}',
+    '{"op":"add","id":"ligstoel","desc":"houten ligstoel","seat":true,"at":[0,0,0.1],"parts":[{"s":"box","p":[0,0.36,-0.25],"d":[0.62,0.05,1.1],"c":"#f4f1e6","r":[8,0,0]},{"s":"box","p":[0,0.62,0.5],"d":[0.62,0.05,0.75],"c":"#2f8fd0","r":[-55,0,0]},{"s":"box","p":[-0.3,0.18,-0.6],"d":[0.05,0.36,0.05],"c":"#9c6b3d"},{"s":"box","p":[0.3,0.18,-0.6],"d":[0.05,0.36,0.05],"c":"#9c6b3d"},{"s":"box","p":[-0.3,0.2,0.3],"d":[0.05,0.4,0.05],"c":"#9c6b3d"},{"s":"box","p":[0.3,0.2,0.3],"d":[0.05,0.4,0.05],"c":"#9c6b3d"}]}',
     '{"op":"add","id":"palm","desc":"palmboom","at":[-2.2,0,-2.6],"parts":[{"s":"cyl","p":[0.1,1.1,0],"d":[0.3,2.2,0.3],"c":"#8a5f34","r":[0,0,-5],"top":0.8},{"s":"cyl","p":[0.32,3.1,0],"d":[0.24,1.9,0.24],"c":"#8a5f34","r":[0,0,-9],"top":0.75},{"s":"sphere","p":[0.45,3.95,0.12],"d":[0.22,0.24,0.22],"c":"#5a3b1c"},{"s":"sphere","p":[0.38,3.93,-0.14],"d":[0.22,0.24,0.22],"c":"#5a3b1c"},{"s":"box","p":[1.35,3.9,0],"d":[2,0.04,0.5],"c":"#2f8f3a","r":[0,0,-22]},{"s":"box","p":[-0.45,3.9,0],"d":[2,0.04,0.5],"c":"#37a043","r":[0,0,22]},{"s":"box","p":[0.45,3.9,0.9],"d":[0.5,0.04,2],"c":"#2f8f3a","r":[22,0,0]},{"s":"box","p":[0.45,3.9,-0.9],"d":[0.5,0.04,2],"c":"#37a043","r":[-22,0,0]},{"s":"box","p":[1.1,3.95,0.65],"d":[1.8,0.04,0.45],"c":"#3aa648","r":[14,-45,-18]},{"s":"box","p":[-0.2,3.95,-0.65],"d":[1.8,0.04,0.45],"c":"#2f8f3a","r":[-14,-45,18]}],"anim":{"type":"sway","speed":0.8,"amp":2}}',
     '{"op":"add","id":"cocktail","desc":"cocktail op tafeltje","at":[0.62,0,-0.35],"parts":[{"s":"cyl","p":[0,0.25,0],"d":[0.06,0.5,0.06],"c":"#9c6b3d"},{"s":"cyl","p":[0,0.51,0],"d":[0.36,0.03,0.36],"c":"#b98a55"},{"s":"cyl","p":[0,0.6,0],"d":[0.08,0.14,0.08],"c":"#ff8a3c","o":0.85,"top":1.3},{"s":"cyl","p":[0.02,0.7,0],"d":[0.008,0.16,0.008],"c":"#ff3b6b","r":[0,0,-12]}]}',
     '{"op":"add","id":"meeuw","desc":"cirkelende meeuw","at":[0,7,-9],"parts":[{"s":"sphere","p":[0,0,0],"d":[0.2,0.16,0.5],"c":"#ffffff"},{"s":"box","p":[0.4,0.03,0],"d":[0.7,0.02,0.2],"c":"#e6e9ee","r":[0,0,12]},{"s":"box","p":[-0.4,0.03,0],"d":[0.7,0.02,0.2],"c":"#e6e9ee","r":[0,0,-12]},{"s":"cone","p":[0,0,-0.29],"d":[0.05,0.1,0.05],"c":"#ffb02e","r":[-90,0,0]}],"anim":{"type":"orbit","speed":0.35,"amp":6},"every":{"s":9,"do":[{"do":"sound","name":"squawk"}]}}',
@@ -402,8 +437,8 @@ const modelWord = t => { const k = /^\W*(?:gebruik|neem|kies|zet|wissel naar|sch
 async function cast(cmd, voice) {
   if (!voice) { cmd = String(cmd || '').trim(); if (cmd.length < 2) return; const mi = modelWord(cmd); if (mi >= 0) { setModel(mi); return; } }
   if (busy) { if (queue.length < 4) queue.push([cmd, voice]); return; }
-  busy = true; $('busy').classList.add('on'); heard(voice ? '…' : cmd); hud(); audioOn();
-  burst('stars', new THREE.Vector3(0, headY() - .3, -1.1), null); if (AC) SFX.magic();
+  busy = true; $('busy').classList.add('on'); heard(voice ? '…' : cmd); hud(); audioOn(); frameNow();
+  burst('stars', new THREE.Vector3(...toWorld([0, headY() - .3, -1.1])), null); if (AC) SFX.magic();
   try {
     if (!voice && /^(wis|verwijder) alles|^alles weg/i.test(cmd)) { applyOp({ op: 'clear' }); applyOp({ op: 'env', sky: 'void', ground: 'grid', sea: false, ambient: 'none' }); }
     else if (BR.status === 'on') { const p = buildPrompt(); const h = await brRequest(voice ? { t: 'voice', audio: voice.audio, mime: voice.mime, sys: p.sys, user: p.user, model: MODELS[modelI][0] } : { t: 'cmd', text: cmd, sys: p.sys, user: p.user, model: MODELS[modelI][0] }); history.push(h || cmd); }
@@ -456,7 +491,9 @@ const hudC = document.createElement('canvas'); hudC.width = 1024; hudC.height = 
 const hudTex = new THREE.CanvasTexture(hudC); hudTex.colorSpace = THREE.SRGBColorSpace;
 const hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(.72, .18), new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false, fog: false })); hudMesh.renderOrder = 99; hudMesh.visible = false; scene.add(hudMesh);
 let listening = false, partial = '';
+let hudT = 0;
 function hud() {
+  hudT = clock;
   const x = hudX; x.clearRect(0, 0, 1024, 256); x.fillStyle = 'rgba(14,15,28,.78)'; x.beginPath(); x.roundRect(4, 4, 1016, 248, 40); x.fill();
   x.font = '700 44px system-ui,sans-serif'; x.textBaseline = 'middle'; x.fillStyle = busy ? '#ffc94d' : listening ? '#ff6b5e' : '#a9a395';
   x.fillText(busy ? '✦ aan het toveren…' + (BR.note ? ' ' + BR.note : '') : listening ? '● ik luister — laat los om te toveren' : BR.status === 'on' ? '○ hou de trekker in en spreek' : '✕ geen brein: open brein.html', 40, 64);
@@ -497,7 +534,7 @@ const ray = new THREE.Raycaster(); let drag = null, yaw = 0, pitch = 0;
 function pick(origin, dir, far = 30) { ray.set(origin, dir); ray.far = far; const hits = ray.intersectObjects(world.children, true); for (const h of hits) { let o = h.object; while (o && !o.userData.id) o = o.parent; const t = o && things.get(o.userData.id); if (t && t.group.visible) return { t, point: h.point }; } return null; }
 $('c').addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; $('c').setPointerCapture(e.pointerId); });
 $('c').addEventListener('pointermove', e => { if (!drag || renderer.xr.isPresenting) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy); yaw -= dx * .004; pitch = Math.max(-1.3, Math.min(1.3, pitch - dy * .004)); camera.rotation.set(pitch, yaw, 0); });
-$('c').addEventListener('pointerup', e => { if (drag && drag.moved < 6 && !renderer.xr.isPresenting) { const m = new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(m, camera); const h = pick(ray.ray.origin.clone(), ray.ray.direction.clone()); if (h && (h.t.spec.on?.press || h.t.spec.on?.touch)) { audioOn(); press(h.t); } } drag = null; });
+$('c').addEventListener('pointerup', e => { if (drag && drag.moved < 6 && !renderer.xr.isPresenting) { const m = new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(m, camera); const h = pick(ray.ray.origin.clone(), ray.ray.direction.clone()); if (h && (h.t.spec.on?.press || h.t.spec.on?.touch)) { audioOn(); press(h.t); } else if (h && h.t.tool) { audioOn(); h.t.pressed = clock; run(h.t.spec.on.use, h.t); } } drag = null; });
 
 /* ---------- invoer: VR ---------- */
 const hands = [0, 1].map(i => {
@@ -505,14 +542,16 @@ const hands = [0, 1].map(i => {
   const tip = new THREE.Mesh(new THREE.SphereGeometry(.018, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffc94d })); c.add(tip);
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0xffc94d, transparent: true, opacity: .35 })); line.scale.z = .5; c.add(line);
   const h = { c, prev: new THREE.Vector3(), vel: new THREE.Vector3(), held: null, on: false };
-  c.addEventListener('connected', () => h.on = true); c.addEventListener('disconnected', () => h.on = false);
-  c.addEventListener('selectstart', () => { const o = c.getWorldPosition(new THREE.Vector3()), d = new THREE.Vector3(0, 0, -1).transformDirection(c.matrixWorld); const hit = pick(o, d, 12);
+  c.addEventListener('connected', e => { h.on = true; h.src = e.data; }); c.addEventListener('disconnected', () => { h.on = false; h.src = null; });
+  c.addEventListener('selectstart', () => { const o = c.getWorldPosition(new THREE.Vector3()), d = new THREE.Vector3(0, 0, -1).transformDirection(c.matrixWorld); if (h.held && h.held.tool) { h.held.pressed = clock - .18; run(h.held.spec.on.use, h.held); return; }
+    const hit = pick(o, d, 12);
     if (hit && (hit.t.spec.on?.press || hit.t.spec.on?.touch)) press(hit.t); else recStart(); });
   c.addEventListener('selectend', recStop);
-  c.addEventListener('squeezestart', () => { const o = c.getWorldPosition(new THREE.Vector3()); let best = null, bd = .3; for (const t of things.values()) { if (!(t.spec.grab || t.phys)) continue; const d = t.group.getWorldPosition(tmp).add(new THREE.Vector3(0, t.half - t.bottom + t.bottom * 0, 0)).distanceTo(o); if (d < bd + t.half) { bd = d; best = t; } }
-    if (!best) { const d = new THREE.Vector3(0, 0, -1).transformDirection(c.matrixWorld); const hit = pick(o, d, 6); if (hit && (hit.t.spec.grab || hit.t.phys)) best = hit.t; }
-    if (best) { h.held = best; best.held = h; best.vel.set(0, 0, 0); } });
-  c.addEventListener('squeezeend', () => { if (h.held) { h.held.held = null; h.held.phys = true; h.held.vel.copy(h.vel).multiplyScalar(1.3); h.held.base.copy(h.held.group.position); h.held = null; } });
+  c.addEventListener('squeezestart', () => { const o = c.getWorldPosition(new THREE.Vector3()); let best = null, bd = .3; for (const t of things.values()) { if (!(t.spec.grab || t.phys || t.tool) || t.bullet || t.held) continue; const d = t.group.getWorldPosition(tmp).add(new THREE.Vector3(0, t.half - t.bottom + t.bottom * 0, 0)).distanceTo(o); if (d < bd + t.half) { bd = d; best = t; } }
+    if (!best) { const d = new THREE.Vector3(0, 0, -1).transformDirection(c.matrixWorld); const hit = pick(o, d, 6); if (hit && (hit.t.spec.grab || hit.t.phys || hit.t.tool) && !hit.t.held) best = hit.t; }
+    if (best) { h.held = best; best.held = h; best.vel.set(0, 0, 0); best.phys = false; c.updateMatrixWorld(true); best.group.updateMatrix(); best.grabM = c.matrixWorld.clone().invert().multiply(best.group.matrix); if (AC) SFX.click(); } });
+  c.addEventListener('squeezeend', () => { const t = h.held; if (!t) return; t.held = null; h.held = null; t.base.copy(t.group.position); t.baseRot.copy(t.group.rotation); t.spec.at = t.group.position.toArray();
+    if (t.tool && h.vel.length() < 1.5) { t.phys = false; t.vel.set(0, 0, 0); } else { t.phys = true; t.relT = clock; t.vel.copy(h.vel).multiplyScalar(1.3); } });   // a tool you let go of calmly stays floating there
   return h;
 });
 if (navigator.xr?.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (ok) { $('vr').disabled = false; $('vr').textContent = 'VR in'; } else $('vr').title = 'Geen VR-bril gevonden in deze browser'; }).catch(() => { $('vr').title = 'VR is in dit venster geblokkeerd'; });
@@ -528,6 +567,27 @@ let saved = null; const state = () => ({ env, things: [...things.values()].filte
 function saveState() { saved = null; }
 try { window.claude?.hot?.snapshot(() => state()); } catch { }
 
+/* ---------- rondlopen: echte stappen, of duimstick naar voren = wijzen en springen, opzij = 30° draaien; desktop: WASD ---------- */
+const tpMark = new THREE.Mesh(new THREE.RingGeometry(.22, .3, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffc94d, transparent: true, opacity: .85, depthTest: false, fog: false })); tpMark.visible = false; tpMark.renderOrder = 98; scene.add(tpMark);
+const tp = { aim: null, turned: false }, keys = new Set();
+function headXZ() { const p = camera.getWorldPosition(new THREE.Vector3()); p.y = 0; return p; }
+function moveTo(x, z) { if (sea.visible && ground.visible) { const r = Math.hypot(x, z), m = ground.scale.x * .93; if (r > m) { x *= m / r; z *= m / r; } } const h = headXZ(); rig.position.x += x - h.x; rig.position.z += z - h.z; }
+function turn(a) { const h0 = headXZ(); rig.rotation.y += a; rig.updateMatrixWorld(true); const h1 = headXZ(); rig.position.x += h0.x - h1.x; rig.position.z += h0.z - h1.z; }
+function walkFrame(dt) {
+  const xs = renderer.xr.getSession();
+  if (xs) { let aiming = null, sx = 0;
+    for (const src of xs.inputSources) { const gp = src.gamepad; if (!gp || gp.axes.length < 4) continue; const ax = gp.axes[2], ay = gp.axes[3]; if (Math.abs(ax) > Math.abs(sx)) sx = ax;
+      if (ay < -.6 && Math.abs(ax) < .6) { aiming = hands.find(k => k.on && k.src === src) || hands.find(k => k.on && k.src?.handedness === src.handedness) || aiming; } }
+    if (aiming) { const o = aiming.c.getWorldPosition(new THREE.Vector3()), d = new THREE.Vector3(0, 0, -1).transformDirection(aiming.c.matrixWorld); d.y -= .25; d.normalize();
+      if (d.y < -.05) { const k = -o.y / d.y, p = o.addScaledVector(d, k), h = headXZ(); p.y = 0; const dist = p.distanceTo(h); if (dist > 9) p.sub(h).multiplyScalar(9 / dist).add(h); tp.aim = p; tpMark.position.set(p.x, .03, p.z); tpMark.visible = true; } }
+    else if (tp.aim) { moveTo(tp.aim.x, tp.aim.z); tp.aim = null; tpMark.visible = false; if (AC) SFX.whoosh(); }
+    if (Math.abs(sx) > .7 && !aiming) { if (!tp.turned) { turn(sx > 0 ? -Math.PI / 6 : Math.PI / 6); tp.turned = true; } } else if (Math.abs(sx) < .3) tp.turned = false;
+  } else if (keys.size) { const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0), r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    if (f || r) { const h = headXZ(), v = 2.2 * dt; moveTo(h.x + (-Math.sin(yaw) * f + Math.cos(yaw) * r) * v, h.z + (-Math.cos(yaw) * f - Math.sin(yaw) * r) * v); } }
+}
+addEventListener('keydown', e => { if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) keys.add(e.code); });
+addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
+
 /* ---------- field notes: hou X ingedrukt (desktop: N) ---------- */
 let notes = null;
 try { notes = createFieldNotes({ game: 'toverdoos', renderer, scene, camera, getState: () => ({ lucht: env.sky, grond: env.ground, zee: !!env.sea, dingen: [...things.keys()].slice(-30), laatste_opdracht: lastHeard, brein: BR.status }) }); notes.mountPanel($('fieldnotes')); } catch (e) { console.warn(e); }
@@ -535,8 +595,10 @@ try { notes = createFieldNotes({ game: 'toverdoos', renderer, scene, camera, get
 /* ---------- lus ---------- */
 const hp = new THREE.Vector3(), hd = new THREE.Vector3(), hudPos = new THREE.Vector3(0, 1, -1);
 let last = performance.now(), aHeld = false;
+const mT = new THREE.Matrix4(), vT = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now; clock += dt;
+  walkFrame(dt);
   sky.position.copy(camera.getWorldPosition(hp)); clouds.rotation.y += dt * .004;
   if (foam.visible) { const k = foam.userData.r * (1 + Math.sin(clock * .7) * .025); foam.scale.set(k, 1, k); foam.position.y = -.1; foam.material.opacity = .45 + Math.sin(clock * .7) * .25; }
   if (sea.visible) sea.position.y = -.12 + Math.sin(clock * .7) * .03;
@@ -546,8 +608,22 @@ renderer.setAnimationLoop(() => {
   for (const [id, t] of things) {
     const g = t.group, a = t.spec.anim, k = Math.min(1, (clock - t.born) / .35); g.scale.setScalar(t.s * (k < 1 ? 1 - Math.pow(1 - k, 3) * 1 + Math.sin(k * Math.PI) * .18 : 1));
     const pk = clock - t.pressed; t.body.scale.y = pk < .25 ? 1 - Math.sin(pk / .25 * Math.PI) * .25 : 1;
-    if (t.held) { t.held.c.getWorldPosition(g.position); g.position.y -= t.half * .5; continue; }
-    if (t.phys) { t.vel.y -= 9.8 * dt; g.position.addScaledVector(t.vel, dt); const fl = t.bottom + (ground.visible || grid.visible ? 0 : -50);
+    if (t.held) { const c = t.held.c; c.updateMatrixWorld(true); if (t.tool) { c.getWorldPosition(g.position); c.getWorldQuaternion(g.quaternion); } else { mT.multiplyMatrices(c.matrixWorld, t.grabM).decompose(g.position, g.quaternion, vT); } continue; }
+    if (t.phys) { t.vel.y -= 9.8 * t.grav * dt; const spd = t.vel.length(); let gone = false;
+      if (t.bullet || spd > 2.5) { const steps = Math.min(8, Math.max(1, Math.ceil(spd * dt / .12))); 
+        for (let k = 0; k < steps && !gone; k++) { g.position.addScaledVector(t.vel, dt / steps);
+          for (const u of things.values()) { if (u === t || u === t.owner || u.bullet || u.held || !u.group.visible || (t.owner && u.owner === t.owner)) continue;
+            if (u.spec.seat || vT.copy(u.group.position).setY(u.group.position.y + u.cy).distanceTo(g.position) > u.rad + t.rad + .05) continue;
+            if (u.boxT !== clock) { u.boxT = clock; (u.wbox ||= new THREE.Box3()).setFromObject(u.body); }
+            bA.copy(u.wbox).expandByScalar(t.bullet ? .03 : Math.min(.15, t.rad * .5)); if (!bA.containsPoint(g.position)) continue;
+            if (!t.bullet && (clock - t.hitT < .4 || clock - t.relT < .25)) continue; t.hitT = clock;
+            const own = t.spec.on?.hit, their = u.spec.on?.hit; if (own) run(own, t, u); if (their && things.has(u.spec.id)) run(their, u, t); if (!own && !their) { burst('sparks', g.position.clone(), null); if (AC) SFX.thud(); }
+            const u2 = things.get(u.spec.id); if (u2 && (u2.spec.grab || u2.spec.phys || u2.phys)) { u2.phys = true; u2.vel.addScaledVector(t.vel, t.bullet ? .2 : .5); u2.vel.y += 1.5; }
+            if (t.bullet) { removeThing(id, false); gone = true; } else t.vel.multiplyScalar(-.3); break; } }
+        if (!gone && t.bullet && g.position.y < .02 && (ground.visible || grid.visible)) { if (t.spec.on?.hit) run(t.spec.on.hit, t, null); else burst('smoke', g.position.clone(), '#d8c9a0', 5); removeThing(id, false); gone = true; }
+        if (gone) continue; if (t.bullet) { if (t.ttl > 0) { t.ttl -= dt; if (t.ttl <= 0) removeThing(id, false); } continue; } }
+      else g.position.addScaledVector(t.vel, dt);
+      const fl = t.bottom + (ground.visible || grid.visible ? 0 : -50);
       if (g.position.y < fl) { g.position.y = fl; if (t.vel.y < -1.2 && AC) SFX.thud(); t.vel.y = Math.abs(t.vel.y) > .8 ? -t.vel.y * .45 : 0; t.vel.x *= .7; t.vel.z *= .7; }
       if (ground.visible && sea.visible && Math.hypot(g.position.x, g.position.z) > ground.scale.x * 1.15 && g.position.y <= fl + .01) { burst('water', g.position.clone(), null); if (AC) SFX.splash(); removeThing(id, false); continue; } }
     else if (a && a.type) { const sp = num(a.speed, 1), am = num(a.amp, .1), ph = clock * sp;
@@ -562,7 +638,8 @@ renderer.setAnimationLoop(() => {
     if (renderer.xr.isPresenting && (t.spec.on?.press || t.spec.on?.touch)) { const b = new THREE.Box3().setFromObject(t.body).expandByScalar(.025); let ins = false; for (const h of hands) if (h.on && b.containsPoint(h.prev)) ins = true; if (ins && !t.inside) press(t); t.inside = ins; }
   }
   for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.life -= dt; if (b.life <= 0) { scene.remove(b.m); b.m.material.dispose(); bits.splice(i, 1); continue; } b.v.y += b.g * dt; b.v.multiplyScalar(1 - dt * .8); b.m.position.addScaledVector(b.v, dt); if (b.grow) b.m.scale.multiplyScalar(1 + dt * .9); b.m.material.opacity = Math.min(b.o, b.life * 2 * b.o); }
-  if (hudMesh.visible) { camera.getWorldPosition(hp); camera.getWorldDirection(hd); hd.y = 0; hd.normalize(); const target = hp.clone().addScaledVector(hd, .95); target.y = hp.y - .42; hudPos.lerp(target, Math.min(1, dt * 2.2)); hudMesh.position.copy(hudPos); hudMesh.lookAt(hp); }
+  if (hudMesh.visible) { camera.getWorldPosition(hp); camera.getWorldDirection(hd); hd.y = 0; hd.normalize(); const target = hp.clone().addScaledVector(hd, .95); target.y = hp.y - .5; hudPos.lerp(target, Math.min(1, dt * 2.2)); hudMesh.position.copy(hudPos); hudMesh.lookAt(hp);
+    const want = busy || listening || sayT > 0 || clock - hudT < 5 ? 1 : 0; hudMesh.material.opacity += (want - hudMesh.material.opacity) * Math.min(1, dt * 4); }
   { const xs = renderer.xr.getSession(); if (xs) for (const src of xs.inputSources) if (src.handedness === 'right' && src.gamepad) { const a = !!src.gamepad.buttons[4]?.pressed; if (a && !aHeld) setModel(modelI + 1); aHeld = a; } }
   if (notes) { const xs = renderer.xr.getSession(); if (xs) for (const src of xs.inputSources) if (src.handedness === 'left' && src.gamepad) notes.button(!!src.gamepad.buttons[4]?.pressed, src); notes.frame(dt); }
   renderer.render(scene, camera);
@@ -574,7 +651,7 @@ if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window
 { const c = (localStorage.getItem('toverdoos-code') || localStorage.getItem('fieldnotes-code') || (LOCALB ? 'TEST' : '')).toUpperCase(); $('code').value = c; if (validCode(c)) brConnect(c);
   $('code').addEventListener('input', () => { const v = $('code').value.toUpperCase().trim(); if (validCode(v)) { try { localStorage.setItem('toverdoos-code', v); } catch { } brConnect(v); } else if (!v) { brClose(); BR.code = ''; brSet('off'); } });
   $('code').addEventListener('keydown', e => e.stopPropagation()); }
-window.__tv = { cast, things, applyOp, DEMO, setEnv, BR, setModel, get model() { return MODELS[modelI][0]; } };
+window.__tv = { F, moveTo, turn, run, hands, rig, camera, cast, things, applyOp, DEMO, setEnv, BR, setModel, get model() { return MODELS[modelI][0]; } };
 </script>
 </body>
 </html>
