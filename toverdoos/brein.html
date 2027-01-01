@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TOVERDOOS · brein</title>
+<style>
+:root{--ink:#f4efe6;--dim:#a9a395;--bg:#0c0d16;--panel:#15172a;--line:rgba(244,239,230,.16);--gold:#ffc94d;--ok:#5ee38a;--bad:#ff6b5e}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 ui-rounded,"SF Pro Rounded","Segoe UI",system-ui,sans-serif;padding:5vh 20px}
+main{max-width:720px;margin:0 auto}
+h1{letter-spacing:.14em;color:var(--gold);margin:0;font-size:30px}h1 small{color:var(--dim);font-size:16px;letter-spacing:.05em;font-weight:500}
+p{color:var(--dim);margin:6px 0 0}a{color:var(--gold)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-top:16px}
+h2{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:0 0 8px;font-weight:700}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#codeval{font-size:44px;font-weight:800;letter-spacing:.3em;color:var(--gold)}
+input,select,button{font:inherit;color:inherit;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+select option{background:#15172a}
+button{cursor:pointer}button:hover{background:rgba(255,255,255,.13)}
+button.main{background:var(--gold);color:#221a05;border-color:var(--gold);font-weight:700}
+#key,#q{flex:1;min-width:200px}
+.st{font-size:14px;color:var(--dim)}.st.ok{color:var(--ok)}.st.bad{color:var(--bad)}
+#log{font:13px/1.5 ui-monospace,Menlo,monospace;max-height:40vh;overflow:auto;white-space:pre-wrap;color:var(--dim)}
+#log b{color:var(--ink);font-weight:600}#log .e{color:var(--bad)}
+</style>
+</head>
+<body><main>
+<h1>TOVERDOOS <small>· het brein</small></h1>
+<p>Laat deze pagina open op je computer terwijl je speelt. Ze zet je stem om in tekst en vraagt de AI wat er moet verschijnen. <a href="./">Naar het spel</a></p>
+
+<section><h2>1 · Koppelen</h2>
+  <div class="row"><span id="codeval">····</span><span id="linkst" class="st">starten…</span></div>
+  <p>Typ deze code één keer op het startscherm van het spel. <a href="#" id="newcode">Nieuwe code</a></p>
+</section>
+
+<section><h2>2 · AI</h2>
+  <div class="row"><input id="key" type="password" autocomplete="off" placeholder="Anthropic API-sleutel (sk-ant-…)" aria-label="Anthropic API-sleutel"><button id="test">Test</button></div>
+  <div class="row" style="margin-top:10px"><label for="model">Model</label>
+    <select id="model"><option value="claude-haiku-5-5">Haiku 5.5 — snelst</option><option value="claude-sonnet-5-6">Sonnet 5.6 — mooier, trager</option><option value="claude-opus-5-6">Opus 5.6 — mooist, traagst</option></select>
+    <span id="keyst" class="st"></span></div>
+  <p>De sleutel maak je op <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. Hij blijft alleen in deze browser staan en gaat alleen naar api.anthropic.com. Verbruik wordt per opdracht aangerekend op die sleutel, los van je Claude-abonnement.</p>
+</section>
+
+<section><h2>3 · Stem</h2>
+  <div class="row"><label for="asrm">Spraakmodel</label>
+    <select id="asrm"><option value="onnx-community/whisper-large-v3-turbo">beste (~1,6 GB eenmalig, WebGPU)</option><option value="Xenova/whisper-small">middel (~250 MB eenmalig)</option><option value="Xenova/whisper-base">snel (~80 MB eenmalig)</option></select>
+    <span id="asrst" class="st"></span></div>
+</section>
+
+<section><h2>Opdracht typen</h2>
+  <form id="f" class="row" autocomplete="off"><input id="q" placeholder="Verschijnt meteen in de bril…" aria-label="Opdracht"><button class="main">Tover</button></form>
+</section>
+
+<section><h2>Logboek</h2><div id="log"></div></section>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const pref = (k, d) => { try { return localStorage.getItem('toverdoos-' + k) ?? d; } catch { return d; } }, setPref = (k, v) => { try { localStorage.setItem('toverdoos-' + k, v); } catch { } };
+const LOCAL = new URLSearchParams(location.search).get('brein') === 'local';
+function log(kind, text) { const d = document.createElement('div'); const b = document.createElement('b'); b.textContent = new Date().toLocaleTimeString('nl-BE') + '  ' + kind + '  '; d.append(b, String(text)); if (kind === 'fout') d.className = 'e'; $('log').prepend(d); while ($('log').childNodes.length > 200) $('log').lastChild.remove(); }
+const st = (el, t, c = '') => { $(el).textContent = t; $(el).className = 'st ' + c; };
+
+/* ---------- instellingen ---------- */
+$('key').value = pref('key', ''); $('key').onchange = () => { setPref('key', $('key').value.trim()); st('keyst', ''); };
+$('model').value = pref('model', 'claude-haiku-5-5'); if (!$('model').value) $('model').value = 'claude-haiku-5-5'; $('model').onchange = () => setPref('model', $('model').value);
+$('asrm').value = pref('asr', localStorage.getItem('fieldnotes-model2') || 'onnx-community/whisper-large-v3-turbo'); if (!$('asrm').value) $('asrm').value = 'onnx-community/whisper-large-v3-turbo';
+$('asrm').onchange = () => { setPref('asr', $('asrm').value); asr = null; getAsr().catch(() => { }); };
+
+/* ---------- koppeling met het spel: PeerJS, of BroadcastChannel met ?brein=local ---------- */
+const genCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+let CODE = LOCAL ? 'TEST' : (pref('brein-code', '') || localStorage.getItem('fieldnotes-inbox-code') || '');
+if (!/^[A-Z2-9]{4}$/.test(CODE)) CODE = genCode(); if (!LOCAL) setPref('brein-code', CODE);
+let peer = null, bc = null; const outs = new Set();
+const everyone = m => { for (const o of outs) try { o(m); } catch { } };
+function loadPeer() { return window.Peer ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js'; s.onload = ok; s.onerror = () => no(new Error('netwerkbibliotheek laadt niet')); document.head.appendChild(s); }); }
+async function listen() {
+  $('codeval').textContent = CODE; outs.clear();
+  if (LOCAL) { bc = new BroadcastChannel('toverdoos-' + CODE); const out = m => bc.postMessage(m); outs.add(out); bc.onmessage = e => onMsg(e.data, out); st('linkst', 'wacht op het spel (lokale test)'); return; }
+  try { await loadPeer(); } catch (e) { st('linkst', 'De netwerkbibliotheek laadt niet. Controleer je internet.', 'bad'); return; }
+  peer = new Peer('toverdoos-v1-' + CODE);
+  peer.on('open', () => st('linkst', 'wacht op de bril…'));
+  peer.on('error', e => { if (e.type === 'unavailable-id') st('linkst', 'Dit brein staat al open in een ander tabblad. Sluit dat, of herlaad hier.', 'bad'); else if (e.type !== 'peer-unavailable') st('linkst', 'Verbindingsprobleem: ' + e.type, 'bad'); });
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch { } });
+  peer.on('connection', c => { const out = m => c.send(m);
+    c.on('open', () => { outs.add(out); st('linkst', '● spel verbonden', 'ok'); log('link', 'spel verbonden'); });
+    c.on('data', d => onMsg(d, out));
+    c.on('close', () => { outs.delete(out); if (!outs.size) st('linkst', 'wacht op de bril…'); }); });
+}
+$('newcode').onclick = e => { e.preventDefault(); if (LOCAL) return; CODE = genCode(); setPref('brein-code', CODE); try { peer?.destroy(); } catch { } listen(); };
+listen();
+
+/* ---------- spraak naar tekst, in deze browser met Whisper (zelfde modellen als Field Notes) ---------- */
+let asr = null, asrP = null;
+async function getAsr() {
+  if (asr) return asr; if (asrP) return asrP;
+  asrP = (async () => {
+    st('asrst', 'spraakmodel laden…');
+    const { pipeline } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+    const files = {}, name = $('asrm').value, big = /large/.test(name); let opts = { dtype: 'q8', device: 'wasm' };
+    if (big) { const ad = navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null);
+      if (!ad) throw new Error('het beste model heeft WebGPU nodig (Chrome op de MacBook). Kies "middel".');
+      opts = { device: 'webgpu', dtype: { encoder_model: ad.features.has('shader-f16') ? 'fp16' : 'fp32', decoder_model_merged: 'q4' } }; }
+    const p = await pipeline('automatic-speech-recognition', name, { ...opts, progress_callback: x => { if (x.status === 'progress' && x.total) { files[x.file] = [x.loaded, x.total]; let l = 0, t = 0; for (const k in files) { l += files[k][0]; t += files[k][1]; } st('asrst', `spraakmodel downloaden, eenmalig: ${Math.round(l / 1e6)} van ${Math.round(t / 1e6)} MB`); everyone({ t: 'status', text: 'spraakmodel laadt…' }); } } });
+    st('asrst', 'opwarmen…'); try { await p(new Float32Array(16000), { task: 'transcribe', language: 'dutch' }); } catch { }
+    asr = p; asrP = null; st('asrst', '● klaar', 'ok'); everyone({ t: 'status', text: '' }); return p;
+  })().catch(e => { asrP = null; st('asrst', 'Spraakherkenning laadt niet: ' + (e.message || e), 'bad'); throw e; });
+  return asrP;
+}
+async function pcm16k(buf, mime) { const ac = new AudioContext({ sampleRate: 16000 }); try { const ab = await ac.decodeAudioData(buf instanceof ArrayBuffer ? buf.slice(0) : await new Blob([buf], { type: mime }).arrayBuffer()); return ab.getChannelData(0); } finally { ac.close(); } }
+const NOISE = /amara\.org|ondertitel|bedankt voor het kijken|tv gelderland|^\W*$|^\[.*\]$|^\(.*\)$/i;
+async function transcribe(audio, mime) {
+  const p = await getAsr(); const t0 = performance.now();
+  const r = await p(await pcm16k(audio, mime), { task: 'transcribe', language: 'dutch', chunk_length_s: 30 });
+  const text = String(r.text || '').trim(); log('stem', `${text || '(niets)'}  — ${Math.round(performance.now() - t0)} ms`);
+  if (!text || NOISE.test(text)) throw new Error('Ik verstond niets. Probeer nog eens.'); return text;
+}
+getAsr().catch(() => { });
+
+/* ---------- de AI: antwoord stroomt binnen, elke regel gaat meteen naar de bril ---------- */
+async function llm(sys, user, onLine) {
+  const key = $('key').value.trim(); if (!key) throw new Error('Het brein heeft nog geen API-sleutel.');
+  const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({ model: $('model').value, max_tokens: 4096, stream: true, system: [{ type: 'text', text: sys, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: user }] }) });
+  if (!r.ok) { let m = 'HTTP ' + r.status; try { const j = await r.json(); m = j.error?.message || m; } catch { } throw new Error(r.status === 401 ? 'De API-sleutel wordt geweigerd.' : 'AI-fout: ' + m); }
+  const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', done = 0;
+  const flush = final => { let i; while ((i = text.indexOf('\n', done)) >= 0 || (final && done < text.length)) { const end = i >= 0 ? i : text.length, line = text.slice(done, end); done = end + 1; const a = line.indexOf('{'), b = line.lastIndexOf('}'); if (a >= 0 && b > a) { try { onLine(JSON.parse(line.slice(a, b + 1))); } catch { } } if (i < 0) break; } };
+  for (;;) { const { value, done: fin } = await rd.read(); if (fin) break; buf += dec.decode(value, { stream: true }); let i;
+    while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!l.startsWith('data:')) continue;
+      let ev; try { ev = JSON.parse(l.slice(5)); } catch { continue; }
+      if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') { text += ev.delta.text; flush(false); }
+      else if (ev.type === 'error') throw new Error('AI-fout: ' + (ev.error?.message || 'onbekend')); } }
+  flush(true);
+}
+$('test').onclick = async () => { setPref('key', $('key').value.trim()); st('keyst', 'testen…'); let n = 0; try { await llm('Answer only with one line of JSON.', 'Reply exactly: {"op":"say","text":"ok"}', () => n++); st('keyst', n ? '● sleutel en model werken' : 'Antwoord kwam, maar leeg.', n ? 'ok' : 'bad'); } catch (e) { st('keyst', e.message, 'bad'); } };
+
+/* ---------- opdrachten, één tegelijk ---------- */
+let chain = Promise.resolve();
+function onMsg(d, out) {
+  if (!d || typeof d !== 'object') return;
+  if (d.t === 'hi') { out({ t: 'hi-back' }); if (LOCAL) st('linkst', '● spel verbonden (lokale test)', 'ok'); return; }
+  if (d.t !== 'cmd' && d.t !== 'voice') return;
+  chain = chain.then(async () => {
+    const t0 = performance.now(); let first = 0, n = 0;
+    try {
+      let text = d.text;
+      if (d.t === 'voice') { text = await transcribe(d.audio, d.mime); out({ t: 'heard', id: d.id, text }); }
+      log('opdracht', text);
+      const user = String(d.user || '').replace('{{CMD}}', String(text).replace(/"/g, "'").slice(0, 400));
+      await llm(String(d.sys || ''), user, op => { if (!first) first = performance.now() - t0; n++; out({ t: 'op', id: d.id, op }); });
+      out({ t: 'done', id: d.id }); log('klaar', `${n} regels, eerste na ${Math.round(first)} ms, alles na ${Math.round(performance.now() - t0)} ms`);
+    } catch (e) { log('fout', e.message || e); out({ t: 'err', id: d.id, msg: String(e.message || e).slice(0, 140) }); }
+  });
+}
+$('f').addEventListener('submit', e => { e.preventDefault(); const v = $('q').value.trim(); $('q').value = ''; if (!v) return; if (!outs.size) { log('fout', 'Er is geen spel verbonden.'); return; } everyone({ t: 'ask', text: v }); });
+</script>
+</body></html>

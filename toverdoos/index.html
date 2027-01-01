@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TOVERDOOS — zeg het en het bestaat</title>
+<style>
+/* Toverdoos: donker theater, één goudgeel accent; de wereld zelf is het beeld. */
+:root{--ink:#f4efe6;--dim:#a9a395;--bg:#0c0d16;--panel:rgba(16,17,30,.82);--line:rgba(244,239,230,.16);--gold:#ffc94d;--hot:#ff6b5e}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 ui-rounded,"SF Pro Rounded","Segoe UI",system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<style>
+#top{position:fixed;left:14px;top:12px;display:flex;gap:10px;align-items:center;pointer-events:none}
+#top b{letter-spacing:.22em;font-size:12px;color:var(--gold)}
+#top span{font-size:12px;color:var(--dim)}
+</style>
+<div id="top"><b>TOVERDOOS</b><span id="brain">geen brein verbonden</span></div>
+
+<style>
+#cap{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);max-width:min(680px,92vw);text-align:center;pointer-events:none}
+#cap div{display:inline-block;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:7px 14px;margin-top:6px;backdrop-filter:blur(8px)}
+#heard{color:var(--dim);font-style:italic}
+#heard:empty,#say:empty{display:none}
+</style>
+<div id="cap"><div id="heard"></div><br><div id="say"></div></div>
+
+<style>
+#bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(760px,calc(100vw - 24px));display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:8px;backdrop-filter:blur(10px)}
+#q{flex:1;min-width:0;background:transparent;border:0;outline:0;padding:8px 10px;font-size:16px}
+#q::placeholder{color:var(--dim)}
+#bar button{border:1px solid var(--line);background:rgba(255,255,255,.06);border-radius:12px;padding:8px 13px;cursor:pointer;white-space:nowrap}
+#bar button:hover{background:rgba(255,255,255,.13)}
+#bar button:focus-visible,#q:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#mic.on{background:var(--hot);border-color:var(--hot);color:#1a0b09;font-weight:700}
+#go{background:var(--gold)!important;color:#221a05;border-color:var(--gold)!important;font-weight:700}
+#vr[disabled]{opacity:.45;cursor:default}
+#busy{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);font-size:12px;color:var(--gold);letter-spacing:.08em;opacity:0;transition:opacity .2s}
+#busy.on{opacity:1}
+</style>
+<div id="busy">✦ aan het toveren…</div>
+<form id="bar" autocomplete="off">
+  <button type="button" id="mic" title="Ingedrukt houden en spreken (of spatiebalk)">🎤 Hou in</button>
+  <input id="q" placeholder="Zeg of typ wat er moet bestaan…" aria-label="Opdracht">
+  <button id="go">Tover</button>
+  <button type="button" id="vr" disabled title="VR starten">VR</button>
+</form>
+
+<style>
+#start{position:fixed;inset:0;display:flex;overflow-y:auto;background:radial-gradient(ellipse at 50% 40%,rgba(12,13,22,.55),rgba(12,13,22,.94));z-index:5;padding:18px}
+#start .card{max-width:520px;text-align:center;margin:auto}
+#start h1{font-size:clamp(40px,9vw,72px);letter-spacing:.14em;margin:0;color:var(--gold);font-weight:800}
+#start p{color:var(--dim);margin:10px 0 18px;text-wrap:balance}
+#begin{background:var(--gold);color:#221a05;border:0;border-radius:16px;padding:14px 30px;font-size:18px;font-weight:800;cursor:pointer}
+#begin:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#chips{display:flex;flex-direction:column;gap:8px;margin-top:20px}
+#chips button{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:12px;padding:9px 12px;cursor:pointer;text-align:left;color:var(--ink)}
+#chips button:hover{background:rgba(255,255,255,.13)}
+#note{font-size:12px;margin-top:16px;color:var(--dim)}
+#pair{margin-top:18px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:14px;color:var(--dim)}
+#code{width:5.2em;text-align:center;letter-spacing:.3em;text-transform:uppercase;font-size:18px;font-weight:700;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:7px 4px}
+#code:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#pairst.on{color:#5ee38a}
+#start a{color:var(--gold)}
+#fieldnotes{margin-top:14px;font-size:13px;text-align:left}
+</style>
+<div id="start"><div class="card">
+  <h1>TOVERDOOS</h1>
+  <p>Een lege wereld. Zeg wat er moet bestaan en het staat er.</p>
+  <button id="begin">Begin</button>
+  <div id="chips">
+    <button type="button">Maak mij een knop en als ik erop duw laat het een scheet.</button>
+    <button type="button">Tover mij op een onbewoond eiland in een ligstoel onder de zon, met een palmboom.</button>
+  </div>
+  <div id="pair"><label for="code">Code van het brein</label><input id="code" maxlength="4" autocomplete="off" spellcheck="false" placeholder="····"><span id="pairst">niet verbonden</span></div>
+  <div id="note">Open <a href="brein.html" target="_blank" rel="noopener">het brein</a> op je computer en typ hier zijn code. In VR: hou de trekker in en spreek, laat los om te toveren. Zonder brein werken alleen de twee voorbeelden.</div>
+  <div id="fieldnotes"></div>
+  <div id="note"><a href="../">← VR Playground</a></div>
+</div></div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { createFieldNotes, loadPeer, validCode } from '../shared/fieldnotes.js';
+
+const $ = id => document.getElementById(id);
+const rad = d => (d || 0) * Math.PI / 180;
+const V = (a, d = [0, 0, 0]) => Array.isArray(a) ? [+a[0] || 0, +a[1] || 0, +a[2] || 0] : d.slice();
+const num = (v, d) => Number.isFinite(+v) ? +v : d;
+const col = (c, d = '#cccccc') => { try { return new THREE.Color(typeof c === 'string' ? c : d); } catch { return new THREE.Color(d); } };
+
+/* ---------- renderer, speler ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+const scene = new THREE.Scene();
+const rig = new THREE.Group(); scene.add(rig);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
+camera.position.set(0, 1.15, 0); camera.rotation.order = 'YXZ'; rig.add(camera);
+function resize() { if (renderer.xr.isPresenting) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+/* ---------- lucht, licht, grond ---------- */
+const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() } },
+  vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: 'uniform vec3 top;uniform vec3 hor;varying vec3 p;void main(){float h=normalize(p).y;vec3 c=mix(hor,top,pow(clamp(h,0.,1.),.55));c=mix(c,hor*.82,clamp(-h*3.,0.,1.));gl_FragColor=vec4(c,1.);}'
+}));
+scene.add(sky);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1); scene.add(hemi);
+const sunL = new THREE.DirectionalLight(0xffffff, 1); scene.add(sunL);
+const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(22, 32), new THREE.MeshBasicMaterial({ fog: false }));
+const sunGlow = new THREE.Mesh(new THREE.CircleGeometry(60, 32), new THREE.MeshBasicMaterial({ fog: false, transparent: true, opacity: .22, depthWrite: false }));
+scene.add(sunDisc, sunGlow);
+const starGeo = new THREE.BufferGeometry();
+{ const a = []; for (let i = 0; i < 900; i++) { const v = new THREE.Vector3().randomDirection(); if (v.y < -0.05) v.y = -v.y; a.push(v.x * 450, v.y * 450, v.z * 450); } starGeo.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); }
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false })); scene.add(stars);
+const clouds = new THREE.Group(); scene.add(clouds);
+{ const g = new THREE.SphereGeometry(1, 10, 8), m = new THREE.MeshBasicMaterial({ color: 0xf6fbff, fog: false, transparent: true, opacity: .9 });
+  for (let i = 0; i < 9; i++) { const c = new THREE.Group(); for (let j = 0; j < 4; j++) { const b = new THREE.Mesh(g, m); b.scale.set(14 + Math.random() * 12, 5 + Math.random() * 3, 9 + Math.random() * 6); b.position.set(j * 13 - 20, Math.random() * 3, Math.random() * 8); c.add(b); }
+    const a = Math.random() * 6.28, r = 150 + Math.random() * 160; c.position.set(Math.cos(a) * r, 70 + Math.random() * 40, Math.sin(a) * r); clouds.add(c); } }
+const grid = new THREE.GridHelper(80, 80, 0x4a4f86, 0x23264a); scene.add(grid);
+const ground = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.25, 1, 48), new THREE.MeshStandardMaterial({ roughness: 1 })); scene.add(ground);
+const sea = new THREE.Mesh(new THREE.CircleGeometry(480, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1f8fc4, roughness: .25, metalness: .35, transparent: true, opacity: .93 })); scene.add(sea);
+const foam = new THREE.Mesh(new THREE.RingGeometry(1, 1.06, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .7 })); scene.add(foam);
+
+const SKIES = {
+  void: { top: '#0a0b18', hor: '#1b1e3a', sun: null, hemi: .9, dir: .6, stars: false, clouds: false, fog: 0 },
+  day: { top: '#2a7bd8', hor: '#c4e6ff', sun: ['#fff6d8', 55], hemi: 1.15, dir: 1.5, stars: false, clouds: true, fog: .004 },
+  sunset: { top: '#2a3478', hor: '#ff9552', sun: ['#ffb060', 7], hemi: .8, dir: 1.1, stars: false, clouds: true, fog: .005 },
+  night: { top: '#02030c', hor: '#0e1836', sun: ['#dfe8ff', 40], hemi: .28, dir: .3, stars: true, clouds: false, fog: .004 },
+  space: { top: '#000004', hor: '#05050f', sun: ['#ffffff', 30], hemi: .35, dir: 1.3, stars: true, clouds: false, fog: 0 },
+  overcast: { top: '#8c95a0', hor: '#c3c8cc', sun: null, hemi: 1.1, dir: .35, stars: false, clouds: false, fog: .012 },
+  underwater: { top: '#0b6f96', hor: '#07455f', sun: null, hemi: .9, dir: .5, stars: false, clouds: false, fog: .06 }
+};
+const GROUNDS = { sand: '#ead7a0', grass: '#5fa34b', snow: '#f3f7fa', rock: '#7b766e', wood: '#9c6b3d', moon: '#8d8d92', dirt: '#7a5a3c', lava: '#5a1d0c', ice: '#cfeaf5', stone: '#9a9a96', carpet: '#8a3b4b' };
+let env = { sky: 'void', ground: 'grid' };
+function setEnv(e) {
+  env = { ...env, ...e };
+  const s = SKIES[env.sky] || SKIES.day;
+  sky.material.uniforms.top.value.set(s.top); sky.material.uniforms.hor.value.set(s.hor);
+  hemi.intensity = s.hemi; hemi.color.set(s.hor); hemi.groundColor.set(env.sky === 'void' ? '#20223a' : '#6b6356');
+  sunL.intensity = s.dir; stars.visible = s.stars; clouds.visible = s.clouds;
+  const az = rad(num(env.sunAz, 35)), el = rad(num(env.sunEl, s.sun ? s.sun[1] : 50));
+  const d = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  sunL.position.copy(d).multiplyScalar(50); sunL.color.set(s.sun ? s.sun[0] : '#ffffff');
+  sunDisc.visible = sunGlow.visible = !!s.sun;
+  if (s.sun) { sunDisc.material.color.set(s.sun[0]); sunGlow.material.color.set(s.sun[0]); sunDisc.position.copy(d).multiplyScalar(440); sunGlow.position.copy(d).multiplyScalar(445); sunDisc.lookAt(0, 0, 0); sunGlow.lookAt(0, 0, 0); if (env.sky === 'night') sunDisc.scale.setScalar(.6); else sunDisc.scale.setScalar(1); }
+  const fog = num(env.fog, s.fog); scene.fog = fog > 0 ? new THREE.FogExp2(new THREE.Color(s.hor), fog) : null;
+  const g = env.ground, size = Math.max(2, num(env.size, env.sea ? 7 : 60));
+  grid.visible = g === 'grid';
+  ground.visible = !!GROUNDS[g];
+  if (ground.visible) { ground.material.color.set(GROUNDS[g]); ground.material.emissive.set(g === 'lava' ? '#ff3b0a' : '#000000'); ground.material.emissiveIntensity = .5; ground.scale.set(size, .8, size); ground.position.y = -.4; }
+  sea.visible = !!env.sea || g === 'water'; sea.position.y = -.12; foam.visible = sea.visible && ground.visible; foam.userData.r = size * 1.13;
+  setAmbient(env.ambient || 'none');
+}
+
+/* ---------- geluid ---------- */
+let AC = null, master = null, noiseBuf = null, ambNodes = [], ambName = 'none', ambTimer = 0;
+function audioOn() {
+  if (AC) { AC.resume?.(); return; }
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
+  master = AC.createGain(); master.gain.value = .8; master.connect(AC.destination);
+  noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  setAmbient(ambName, true);
+}
+function osc(type, f0, f1, t, g = .3, at = 0) { const n = AC.currentTime + at, o = AC.createOscillator(), a = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f0, n); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), n + t); a.gain.setValueAtTime(.0001, n); a.gain.exponentialRampToValueAtTime(g, n + .012); a.gain.exponentialRampToValueAtTime(.0001, n + t); o.connect(a); a.connect(master); o.start(n); o.stop(n + t + .05); return { o, a }; }
+function noise(t, ftype, f0, f1, g = .3, at = 0, q = 1) { const n = AC.currentTime + at, s = AC.createBufferSource(), f = AC.createBiquadFilter(), a = AC.createGain(); s.buffer = noiseBuf; s.loop = true; f.type = ftype; f.Q.value = q; f.frequency.setValueAtTime(f0, n); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), n + t); a.gain.setValueAtTime(.0001, n); a.gain.exponentialRampToValueAtTime(g, n + .02); a.gain.exponentialRampToValueAtTime(.0001, n + t); s.connect(f); f.connect(a); a.connect(master); s.start(n); s.stop(n + t + .05); }
+const midi = m => 440 * Math.pow(2, (m - 69) / 12);
+const SFX = {
+  fart() { const t = .35 + Math.random() * .9, f = 70 + Math.random() * 70, n = AC.currentTime, o = AC.createOscillator(), lp = AC.createBiquadFilter(), a = AC.createGain(), l = AC.createOscillator(), lg = AC.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 1.25, n); o.frequency.linearRampToValueAtTime(f * (.55 + Math.random() * .3), n + t); if (Math.random() < .4) o.frequency.linearRampToValueAtTime(f * 1.5, n + t + .08);
+    lp.type = 'lowpass'; lp.frequency.value = 380 + Math.random() * 300; lp.Q.value = 5;
+    l.type = 'square'; l.frequency.setValueAtTime(22 + Math.random() * 18, n); l.frequency.linearRampToValueAtTime(12 + Math.random() * 10, n + t); lg.gain.value = .45;
+    a.gain.setValueAtTime(.0001, n); a.gain.exponentialRampToValueAtTime(.55, n + .03); a.gain.setValueAtTime(.55, n + t * .75); a.gain.exponentialRampToValueAtTime(.0001, n + t + .1);
+    l.connect(lg); lg.connect(a.gain); o.connect(lp); lp.connect(a); a.connect(master); o.start(n); l.start(n); o.stop(n + t + .15); l.stop(n + t + .15); noise(t, 'bandpass', 260, 120, .12, 0, 2); },
+  beep() { osc('square', 880, 880, .14, .15); }, click() { osc('square', 1500, 300, .04, .2); }, pop() { osc('sine', 500, 1500, .07, .4); },
+  ding() { osc('sine', 1320, 1320, 1.1, .3); osc('sine', 2640, 2640, .5, .1); }, bell() { [1, 2.01, 2.98, 4.2].forEach((h, i) => osc('sine', 520 * h, 520 * h, 1.8 / (i + 1), .22 / (i + 1))); },
+  boing() { const { o } = osc('sine', 160, 420, .5, .4); const l = AC.createOscillator(), g = AC.createGain(); l.frequency.value = 18; g.gain.value = 40; l.connect(g); g.connect(o.frequency); l.start(); l.stop(AC.currentTime + .6); },
+  laser() { osc('sawtooth', 1900, 120, .28, .2); }, boom() { noise(1.1, 'lowpass', 900, 40, .9); osc('sine', 130, 28, .8, .7); },
+  splash() { noise(.7, 'bandpass', 2400, 350, .5, 0, .7); }, whoosh() { noise(.5, 'bandpass', 300, 2600, .35, 0, 1.5); }, buzz() { osc('sawtooth', 110, 105, .45, .3); },
+  quack() { osc('sawtooth', 620, 380, .16, .25); noise(.16, 'bandpass', 1400, 900, .15, 0, 6); }, meow() { osc('sawtooth', 520, 860, .25, .18); osc('sawtooth', 860, 430, .5, .18, .25); },
+  bark() { osc('sawtooth', 320, 150, .13, .4); noise(.13, 'bandpass', 900, 500, .3, 0, 3); }, moo() { osc('sawtooth', 120, 150, .5, .3); osc('sawtooth', 150, 95, .8, .3, .5); },
+  squawk() { osc('sawtooth', 1300, 900, .18, .14); osc('sawtooth', 1500, 800, .3, .14, .22); },
+  chirp() { for (let i = 0; i < 3; i++) osc('sine', 2600 + Math.random() * 900, 3600, .07, .1, i * .1); },
+  horn() { osc('sawtooth', 311, 311, .5, .2); osc('sawtooth', 392, 392, .5, .2); }, tada() { [60, 64, 67, 72].forEach((m, i) => osc('triangle', midi(m), midi(m), i === 3 ? .7 : .16, .25, i * .12)); },
+  fail() { [58, 57, 56, 55].forEach((m, i) => osc('sawtooth', midi(m), midi(m) * .97, i === 3 ? .8 : .28, .16, i * .28)); },
+  coin() { osc('square', 988, 988, .08, .15); osc('square', 1319, 1319, .4, .15, .08); }, drum() { osc('sine', 170, 45, .25, .8); }, snare() { noise(.18, 'highpass', 1500, 1500, .5); osc('triangle', 200, 120, .1, .3); },
+  magic() { for (let i = 0; i < 7; i++) osc('sine', midi(72 + [0, 4, 7, 11, 12, 16, 19][i]), midi(84 + i * 2), .25, .09, i * .05); },
+  zap() { noise(.2, 'highpass', 3000, 800, .3); osc('square', 1800, 60, .18, .15); }, thud() { osc('sine', 90, 40, .18, .7); noise(.08, 'lowpass', 500, 200, .4); },
+  scream() { osc('sawtooth', 700, 1500, .25, .2); osc('sawtooth', 1500, 600, .6, .2, .25); }, snore() { noise(.9, 'lowpass', 180, 320, .5, 0, 6); noise(.7, 'bandpass', 900, 600, .12, 1, 2); }
+};
+function playSound(a) {
+  if (!AC || !a) return; AC.resume?.();
+  try {
+    if (Array.isArray(a.notes)) { const d = Math.min(2, num(a.dur, .22)); a.notes.slice(0, 48).forEach((m, i) => m != null && osc(['sine', 'square', 'sawtooth', 'triangle'].includes(a.wave) ? a.wave : 'triangle', midi(+m), midi(+m), d * 1.4, .2, i * d)); return; }
+    if (a.f) { const f = V(a.f, [440, 440, 0]); osc(['sine', 'square', 'sawtooth', 'triangle'].includes(a.wave) ? a.wave : 'sine', Math.max(20, f[0]), Math.max(20, f[1] || f[0]), Math.min(4, num(a.dur, .4)), .3); return; }
+    (SFX[a.name] || SFX.pop)();
+  } catch (e) { console.warn(e); }
+}
+function setAmbient(name, force) {
+  if (name === ambName && !force) return; ambName = name; if (!AC) return;
+  ambNodes.forEach(n => { try { n.stop ? n.stop() : n.disconnect(); } catch { } }); ambNodes = [];
+  const loop = (ftype, freq, gain, lfoHz, q = .7) => { const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = noiseBuf; s.loop = true; f.type = ftype; f.frequency.value = freq; f.Q.value = q; g.gain.value = gain; s.connect(f); f.connect(g); g.connect(master); s.start(); ambNodes.push(s, g);
+    if (lfoHz) { const l = AC.createOscillator(), lg = AC.createGain(); l.frequency.value = lfoHz; lg.gain.value = gain * .8; l.connect(lg); lg.connect(g.gain); l.start(); ambNodes.push(l); } };
+  if (name === 'waves') { loop('lowpass', 700, .16, .11); loop('bandpass', 2200, .04, .07); }
+  else if (name === 'wind') loop('bandpass', 420, .12, .13, 1.2);
+  else if (name === 'rain') { loop('highpass', 2800, .09, 0); loop('lowpass', 500, .05, .2); }
+  else if (name === 'fire') loop('bandpass', 900, .07, 7, .5);
+  else if (name === 'underwater') loop('lowpass', 220, .3, .2);
+  else if (name === 'space') loop('lowpass', 90, .35, .05);
+  else if (name === 'city') loop('lowpass', 300, .14, .09);
+}
+function ambientTick(dt) {
+  if (!AC) return; ambTimer -= dt; if (ambTimer > 0) return;
+  if (ambName === 'birds' || ambName === 'jungle') { SFX.chirp(); ambTimer = .6 + Math.random() * 3; }
+  else if (ambName === 'crickets') { for (let i = 0; i < 4; i++) osc('sine', 4300, 4300, .03, .03, i * .06); ambTimer = .5 + Math.random() * .4; }
+  else if (ambName === 'waves') { if (Math.random() < .35) SFX.squawk(); ambTimer = 5 + Math.random() * 9; }
+  else ambTimer = 2;
+}
+
+/* ---------- dingen ---------- */
+const GEO = { box: new THREE.BoxGeometry(1, 1, 1), sphere: new THREE.SphereGeometry(.5, 20, 14), cyl: new THREE.CylinderGeometry(.5, .5, 1, 20), cone: new THREE.ConeGeometry(.5, 1, 20), capsule: new THREE.CapsuleGeometry(.5, 1, 6, 14), plane: new THREE.PlaneGeometry(1, 1), disc: new THREE.CircleGeometry(.5, 24), pyramid: new THREE.ConeGeometry(.5, 1, 4) };
+const taperCache = {};
+const things = new Map(); // id -> {spec, group, ...}
+const world = new THREE.Group(); scene.add(world);
+let clock = 0;
+
+function textMesh(p) {
+  const t = String(p.t ?? '').slice(0, 80), c = document.createElement('canvas'), x = c.getContext('2d'); const fs = 96;
+  x.font = `800 ${fs}px system-ui,sans-serif`; c.width = Math.ceil(x.measureText(t).width) + 40; c.height = fs + 40;
+  x.font = `800 ${fs}px system-ui,sans-serif`; x.textBaseline = 'middle'; x.fillStyle = typeof p.c === 'string' ? p.c : '#ffffff'; x.fillText(t, 20, c.height / 2);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; const h = num(p.h, .15);
+  const m = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false })); m.scale.set(h * c.width / c.height, h, 1); return m;
+}
+function partMesh(p) {
+  if (p.s === 'text') { const m = textMesh(p); m.position.set(...V(p.p)); const r = V(p.r); m.rotation.set(rad(r[0]), rad(r[1]), rad(r[2])); return m; }
+  let g = GEO[p.s] || GEO.box;
+  if (p.s === 'torus') { const th = Math.min(.45, Math.max(.02, num(p.th, .15))); g = taperCache['t' + th] ||= new THREE.TorusGeometry(.5, th / 2, 10, 28); }
+  else if (p.s === 'cyl' && p.top != null) { const k = Math.max(0, Math.min(3, +p.top)); g = taperCache['c' + k] ||= new THREE.CylinderGeometry(.5 * k, .5, 1, 20); }
+  const e = num(p.e, 0), o = num(p.o, 1);
+  const mat = new THREE.MeshStandardMaterial({ color: col(p.c), roughness: num(p.rough, .75), metalness: num(p.m, 0), transparent: o < 1, opacity: o, side: (p.s === 'plane' || p.s === 'disc') ? THREE.DoubleSide : THREE.FrontSide });
+  if (e > 0) { mat.emissive = col(p.c); mat.emissiveIntensity = e; }
+  const m = new THREE.Mesh(g, mat); m.position.set(...V(p.p)); const d = V(p.d, [.3, .3, .3]); m.scale.set(d[0] || .01, d[1] || .01, d[2] || d[0] || .01);
+  const r = V(p.r); m.rotation.set(rad(r[0]), rad(r[1]), rad(r[2])); return m;
+}
+function removeThing(id, poof = true) {
+  const t = things.get(id); if (!t) return;
+  if (poof) burst('smoke', t.group.getWorldPosition(new THREE.Vector3()), '#ffffff', 8);
+  t.group.traverse(o => { if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); world.remove(t.group); things.delete(id);
+}
+function addThing(spec, quiet) {
+  if (!spec || typeof spec !== 'object') return null;
+  const id = String(spec.id || 'ding' + Math.random().toString(36).slice(2, 7)); spec.id = id;
+  const old = things.get(id); if (old) removeThing(id, false);
+  if (things.size > 140) removeThing(things.keys().next().value);
+  const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+  (Array.isArray(spec.parts) ? spec.parts : []).slice(0, 40).forEach(p => { if (p && typeof p === 'object') body.add(partMesh(p)); });
+  if (spec.light) { const L = new THREE.PointLight(col(spec.light.c, '#ffd9a0'), num(spec.light.i, 1.5), num(spec.light.r, 6)); L.position.set(...V(spec.light.p, [0, .5, 0])); body.add(L); }
+  const at = V(spec.at), r = V(spec.rot); g.position.set(...at); g.rotation.set(rad(r[0]), rad(r[1]), rad(r[2]));
+  const s = Math.max(.01, num(spec.scale, 1)); g.scale.setScalar(old || quiet ? s : .001); g.userData.id = id; world.add(g);
+  const box = new THREE.Box3().setFromObject(body); const size = box.getSize(new THREE.Vector3());
+  const t = { spec, group: g, body, base: g.position.clone(), baseRot: g.rotation.clone(), s, born: old || quiet ? -9 : clock, vel: new THREE.Vector3(...V(spec.vel)), phys: !!spec.phys, half: Math.max(.03, (size.y / 2) * s), bottom: -box.min.y * s, ttl: num(spec.ttl, 0), pressed: -9, inside: false, everyT: num(spec.every?.s, 0), held: null };
+  things.set(id, t); return t;
+}
+/* deeltjes */
+const bits = [], bitGeo = new THREE.SphereGeometry(.5, 6, 5);
+function burst(kind, pos, c, n = 24) {
+  const K = { confetti: { n: 40, sp: 3.2, g: -5, life: 2.2, s: .035, cols: ['#ff5e5e', '#ffd24d', '#5ee38a', '#5eb4ff', '#d77bff'] }, smoke: { n, sp: .6, g: .7, life: 1.1, s: .09, cols: [c || '#cccccc'], o: .5 }, sparks: { n: 30, sp: 3.5, g: -6, life: .8, s: .02, cols: [c || '#ffd24d'], e: 1 }, bubbles: { n: 18, sp: .4, g: .9, life: 2.5, s: .05, cols: ['#d8f4ff'], o: .45 }, fire: { n: 26, sp: .7, g: 1.6, life: .8, s: .07, cols: ['#ff7a1a', '#ffd24d', '#ff3b0a'], e: 1 }, hearts: { n: 14, sp: .8, g: .6, life: 2, s: .05, cols: ['#ff4d7a'], e: .5 }, stars: { n: 26, sp: 1.6, g: 0, life: 1.1, s: .028, cols: ['#fff2b0', '#ffc94d'], e: 1 }, gas: { n: 16, sp: .5, g: .5, life: 1.8, s: .11, cols: [c || '#9bbf4a'], o: .4 }, snow: { n: 40, sp: .8, g: -.8, life: 3, s: .025, cols: ['#ffffff'] }, water: { n: 30, sp: 2.5, g: -7, life: 1, s: .03, cols: ['#6cc7ff'], o: .7 } }[kind] || null;
+  if (!K) return burst('stars', pos, c);
+  for (let i = 0; i < K.n && bits.length < 400; i++) {
+    const cc = K.cols[i % K.cols.length], m = new THREE.Mesh(bitGeo, new THREE.MeshBasicMaterial({ color: cc, transparent: true, opacity: K.o || 1 }));
+    m.position.copy(pos); m.scale.setScalar(K.s * (.6 + Math.random() * .8)); const v = new THREE.Vector3().randomDirection().multiplyScalar(K.sp * (.4 + Math.random())); if (K.g < 0) v.y = Math.abs(v.y) + 1;
+    scene.add(m); bits.push({ m, v, g: K.g, life: K.life * (.6 + Math.random() * .6), o: K.o || 1, grow: K.g > 0 });
+  }
+}
+
+/* ---------- acties ---------- */
+const tmp = new THREE.Vector3();
+function run(actions, self) {
+  (Array.isArray(actions) ? actions : [actions]).slice(0, 12).forEach(a => {
+    if (!a || typeof a !== 'object') return;
+    const target = a.id ? things.get(String(a.id)) : self;
+    const where = () => (target ? target.group.getWorldPosition(tmp).clone().add(new THREE.Vector3(0, target.half, 0)) : new THREE.Vector3(0, 1, -1));
+    switch (a.do) {
+      case 'sound': playSound(a); break;
+      case 'say': say(a.text); break;
+      case 'particles': burst(a.kind, a.at ? new THREE.Vector3(...V(a.at)) : where(), a.c); break;
+      case 'spawn': { if (!a.thing) break; const sp = JSON.parse(JSON.stringify(a.thing)); sp.id = (sp.id || 'spawn') + '_' + Math.random().toString(36).slice(2, 6); const o = V(sp.at); const b = self && a.rel !== false ? self.group.position : new THREE.Vector3(); sp.at = [b.x + o[0], b.y + o[1], b.z + o[2]];
+        if (a.vel) { const v = V(a.vel), j = num(a.spread, .3); sp.vel = [v[0] + (Math.random() - .5) * j * 2, v[1] + (Math.random() - .5) * j, v[2] + (Math.random() - .5) * j * 2]; sp.phys = true; } if (!sp.ttl) sp.ttl = 20; addThing(sp); break; }
+      case 'remove': if (target) removeThing(target.spec.id); break;
+      case 'set': if (target) applySet(target.spec.id, a); break;
+      case 'toggle': if (target) target.group.visible = !target.group.visible; break;
+      case 'launch': if (target) { target.phys = true; target.vel.set(...V(a.vel, [0, 4, 0])); } break;
+      case 'env': setEnv(a); break;
+      case 'clear': [...things.keys()].forEach(k => removeThing(k)); break;
+    }
+  });
+}
+function applySet(id, a) {
+  const t = things.get(String(id)); if (!t) return;
+  const spec = { ...t.spec }; for (const k of ['at', 'rot', 'scale', 'parts', 'anim', 'on', 'every', 'phys', 'grab', 'light', 'desc']) if (a[k] !== undefined) spec[k] = a[k];
+  if (typeof a.c === 'string' && Array.isArray(spec.parts)) spec.parts = spec.parts.map((p, i) => (a.part == null || a.part === i) ? { ...p, c: a.c } : p);
+  addThing(spec);
+}
+function press(t, pos) {
+  if (clock - t.pressed < .35) return; t.pressed = clock;
+  if (t.spec.on?.press) run(t.spec.on.press, t); else if (t.spec.on?.touch) run(t.spec.on.touch, t);
+}
+function applyOp(o) {
+  if (!o || typeof o !== 'object') return;
+  switch (o.op) {
+    case 'env': setEnv(o); break;
+    case 'add': { const t = addThing(o); if (t) burst('stars', t.group.position.clone().add(new THREE.Vector3(0, t.half, 0)), null); if (AC) osc('sine', 700 + Math.random() * 500, 1500, .09, .06); break; }
+    case 'set': applySet(o.id, o); break;
+    case 'remove': removeThing(String(o.id)); break;
+    case 'clear': [...things.keys()].forEach(k => removeThing(k)); break;
+    case 'say': say(o.text); break;
+    case 'sound': playSound(o); break;
+    case 'particles': burst(o.kind, new THREE.Vector3(...V(o.at, [0, 1.2, -1.2])), o.c); break;
+  }
+  saveState();
+}
+
+/* ---------- het AI-brein ---------- */
+let busy = false; const queue = [], history = [];
+const headY = () => camera.getWorldPosition(tmp).y;
+const SYS = `You are the world engine of a voice-driven VR sandbox. The player says what should exist; you answer ONLY with newline-delimited JSON ops (one compact JSON object per line, no markdown, no prose). Lines are rendered the instant they stream in, so output the most visible things first: "env" line first (if the setting changes), then big/near objects, then details. Be quick and compact: a typical answer is 2-10 lines.
+
+WORLD: meters, Y up, ground at y=0. Player is at [0,0,0] facing -Z, usually seated; the PLAYER line of each request gives posture and head height H; hands reach ~0.6 m. The player does not walk: put what matters within sight in front (-Z), scenery all around. Never put geometry through the player's head.
+If the player wants to sit/lie in or on something, build it under them at [0,0,0] with the seat surface at y≈H-0.72 and a backrest behind (+Z), nothing in front of the face.
+Things the player must touch (buttons, levers, toys) go within reach: around [0,H-0.45,-0.42], on a pedestal or floating. A button = a base plus a coloured cap, 0.1-0.16 m wide.
+
+OPS
+{"op":"env","sky":"day|sunset|night|space|overcast|underwater|void","ground":"sand|grass|snow|rock|wood|moon|dirt|lava|ice|stone|carpet|grid|none","sea":true|false,"size":ground radius m (island ≈ 6-10),"ambient":"waves|wind|birds|crickets|rain|fire|underwater|space|city|none","sunAz":deg,"sunEl":deg,"fog":0-0.1}
+{"op":"add","id":"short_unique","desc":"3 words","at":[x,y,z],"rot":[rx,ry,rz deg],"scale":1,"parts":[...],"anim":{...},"on":{"press":[actions]},"every":{"s":seconds,"do":[actions]},"phys":false,"grab":false,"light":{"c":"#ffcc88","i":1.5,"r":6,"p":[0,1,0]}}
+  at = where the thing's origin stands (origin on the ground => parts have positive y). Re-using an id replaces that thing.
+  part = {"s":"box|sphere|cyl|cone|pyramid|capsule|torus|plane|disc|text","p":[x,y,z] centre rel. to thing,"d":[width,height,depth] full size in m,"r":[deg],"c":"#hex","e":glow 0-2,"o":opacity,"m":metal 0-1,"top":cyl top/bottom ratio,"th":torus tube ratio,"t":"text","h":text height}
+  Build recognisable low-poly models from 3-16 parts. Use real-world sizes. cyl/cone axis is Y; rotate to lay them down.
+  anim = {"type":"spin|bob|sway|pulse|orbit|wobble","speed":1,"amp":0.1,"axis":"x|y|z"}  (sway/wobble amp in degrees; orbit amp = radius, it circles around "at" and faces forward: good for birds, fish, planets)
+  phys:true => falls, bounces on ground. grab:true => player can pick up and throw it.
+{"op":"set","id":"x", any of at/rot/scale/parts/anim/on/every/phys, "c":"#hex" recolour}
+{"op":"remove","id":"x"}   {"op":"clear"}
+{"op":"say","text":"max 8 Dutch words"}  (optional, at most one, as last line)
+ACTIONS (in on.press / every.do; they apply to the thing itself unless "id" is given)
+{"do":"sound","name":"fart|beep|click|pop|ding|bell|boing|laser|boom|splash|whoosh|buzz|quack|meow|bark|moo|squawk|chirp|horn|tada|fail|coin|drum|snare|magic|zap|thud|scream|snore"} or {"do":"sound","notes":[midi...],"dur":0.2,"wave":"square"} or {"do":"sound","f":[fromHz,toHz],"dur":0.4,"wave":"sawtooth"}
+{"do":"particles","kind":"confetti|smoke|sparks|bubbles|fire|hearts|stars|gas|snow|water","c":"#hex"}
+{"do":"spawn","thing":{add-spec; "at" is relative to the spawner},"vel":[x,y,z],"spread":0.3}  {"do":"launch","id":"x","vel":[0,5,0]}
+{"do":"set","id":"x",...}  {"do":"toggle","id":"x"}  {"do":"remove","id":"x"}  {"do":"say","text":".."}  {"do":"env",...}
+Combine actions for comedy and juice (sound + particles + motion).
+
+EXAMPLE (for H=1.15; adapt heights to the real H)  player: "een rode knop die toetert"
+{"op":"add","id":"knop","desc":"rode toeterknop","at":[0,0,-0.42],"parts":[{"s":"cyl","p":[0,0.33,0],"d":[0.09,0.65,0.09],"c":"#55586a","m":0.6},{"s":"cyl","p":[0,0.66,0],"d":[0.22,0.04,0.22],"c":"#2b2d3a"},{"s":"cyl","p":[0,0.70,0],"d":[0.14,0.05,0.14],"c":"#e5252a","e":0.3}],"on":{"press":[{"do":"sound","name":"horn"},{"do":"particles","kind":"stars"}]}}
+{"op":"say","text":"Duw maar!"}
+
+
+Keep what exists unless asked otherwise; a request for a whole new place starts with {"op":"clear"}. Anything unsafe or impossible: make a harmless funny version.`;
+function buildPrompt() {
+  const H = +headY().toFixed(2), seated = H < 1.35;
+  const list = [...things.values()].slice(-60).map(t => `${t.spec.id} @[${t.group.position.toArray().map(n => +n.toFixed(1))}]${t.spec.desc ? ' ' + String(t.spec.desc).slice(0, 40) : ''}`).join('\n') || '(leeg)';
+  return { sys: SYS, user: `PLAYER: ${seated ? 'SEATED' : 'standing'}, head height H=${H} m.
+CURRENT SCENE (sky=${env.sky}, ground=${env.ground}${env.sea ? ', sea' : ''}):
+${list}
+RECENT REQUESTS: ${history.slice(-4).join(' | ') || '-'}
+Player says (Dutch): "{{CMD}}"` };
+}
+const fillCmd = (user, cmd) => user.replace('{{CMD}}', String(cmd).replace(/"/g, "'").slice(0, 400));
+function feeder() { let done = 0; return (text, final) => { let i; while ((i = text.indexOf('\n', done)) >= 0 || (final && done < text.length)) { const end = i >= 0 ? i : text.length; let line = text.slice(done, end).trim(); done = end + 1; const a = line.indexOf('{'), b = line.lastIndexOf('}'); if (a >= 0 && b > a) { try { applyOp(JSON.parse(line.slice(a, b + 1))); } catch { } } if (i < 0) break; } }; }
+const DEMO = {
+  scheet: ['{"op":"add","id":"scheetknop","desc":"rode scheetknop","at":[0,0,-0.42],"parts":[{"s":"cyl","p":[0,0.33,0],"d":[0.09,0.66,0.09],"c":"#55586a","m":0.6},{"s":"cyl","p":[0,0.67,0],"d":[0.24,0.04,0.24],"c":"#2b2d3a"},{"s":"cyl","p":[0,0.71,0],"d":[0.15,0.05,0.15],"c":"#e5252a","e":0.3},{"s":"text","p":[0,0.5,0.06],"t":"NIET DUWEN","h":0.035,"c":"#ffc94d"}],"on":{"press":[{"do":"sound","name":"fart"},{"do":"particles","kind":"gas"}]}}', '{"op":"say","text":"Duw maar. Op eigen risico."}'],
+  eiland: ['{"op":"clear"}', '{"op":"env","sky":"day","ground":"sand","sea":true,"size":7,"ambient":"waves","sunAz":40,"sunEl":55}',
+    '{"op":"add","id":"ligstoel","desc":"houten ligstoel","at":[0,0,0.1],"parts":[{"s":"box","p":[0,0.36,-0.25],"d":[0.62,0.05,1.1],"c":"#f4f1e6","r":[8,0,0]},{"s":"box","p":[0,0.62,0.5],"d":[0.62,0.05,0.75],"c":"#2f8fd0","r":[-55,0,0]},{"s":"box","p":[-0.3,0.18,-0.6],"d":[0.05,0.36,0.05],"c":"#9c6b3d"},{"s":"box","p":[0.3,0.18,-0.6],"d":[0.05,0.36,0.05],"c":"#9c6b3d"},{"s":"box","p":[-0.3,0.2,0.3],"d":[0.05,0.4,0.05],"c":"#9c6b3d"},{"s":"box","p":[0.3,0.2,0.3],"d":[0.05,0.4,0.05],"c":"#9c6b3d"}]}',
+    '{"op":"add","id":"palm","desc":"palmboom","at":[-2.2,0,-2.6],"parts":[{"s":"cyl","p":[0.1,1.1,0],"d":[0.3,2.2,0.3],"c":"#8a5f34","r":[0,0,-5],"top":0.8},{"s":"cyl","p":[0.32,3.1,0],"d":[0.24,1.9,0.24],"c":"#8a5f34","r":[0,0,-9],"top":0.75},{"s":"sphere","p":[0.45,3.95,0.12],"d":[0.22,0.24,0.22],"c":"#5a3b1c"},{"s":"sphere","p":[0.38,3.93,-0.14],"d":[0.22,0.24,0.22],"c":"#5a3b1c"},{"s":"box","p":[1.35,3.9,0],"d":[2,0.04,0.5],"c":"#2f8f3a","r":[0,0,-22]},{"s":"box","p":[-0.45,3.9,0],"d":[2,0.04,0.5],"c":"#37a043","r":[0,0,22]},{"s":"box","p":[0.45,3.9,0.9],"d":[0.5,0.04,2],"c":"#2f8f3a","r":[22,0,0]},{"s":"box","p":[0.45,3.9,-0.9],"d":[0.5,0.04,2],"c":"#37a043","r":[-22,0,0]},{"s":"box","p":[1.1,3.95,0.65],"d":[1.8,0.04,0.45],"c":"#3aa648","r":[14,-45,-18]},{"s":"box","p":[-0.2,3.95,-0.65],"d":[1.8,0.04,0.45],"c":"#2f8f3a","r":[-14,-45,18]}],"anim":{"type":"sway","speed":0.8,"amp":2}}',
+    '{"op":"add","id":"cocktail","desc":"cocktail op tafeltje","at":[0.62,0,-0.35],"parts":[{"s":"cyl","p":[0,0.25,0],"d":[0.06,0.5,0.06],"c":"#9c6b3d"},{"s":"cyl","p":[0,0.51,0],"d":[0.36,0.03,0.36],"c":"#b98a55"},{"s":"cyl","p":[0,0.6,0],"d":[0.08,0.14,0.08],"c":"#ff8a3c","o":0.85,"top":1.3},{"s":"cyl","p":[0.02,0.7,0],"d":[0.008,0.16,0.008],"c":"#ff3b6b","r":[0,0,-12]}]}',
+    '{"op":"add","id":"meeuw","desc":"cirkelende meeuw","at":[0,7,-9],"parts":[{"s":"sphere","p":[0,0,0],"d":[0.2,0.16,0.5],"c":"#ffffff"},{"s":"box","p":[0.4,0.03,0],"d":[0.7,0.02,0.2],"c":"#e6e9ee","r":[0,0,12]},{"s":"box","p":[-0.4,0.03,0],"d":[0.7,0.02,0.2],"c":"#e6e9ee","r":[0,0,-12]},{"s":"cone","p":[0,0,-0.29],"d":[0.05,0.1,0.05],"c":"#ffb02e","r":[-90,0,0]}],"anim":{"type":"orbit","speed":0.35,"amp":6},"every":{"s":9,"do":[{"do":"sound","name":"squawk"}]}}',
+    '{"op":"say","text":"Welkom op je eiland."}']
+};
+async function cast(cmd, voice) {
+  if (!voice) { cmd = String(cmd || '').trim(); if (cmd.length < 2) return; }
+  if (busy) { if (queue.length < 4) queue.push([cmd, voice]); return; }
+  busy = true; $('busy').classList.add('on'); heard(voice ? '…' : cmd); hud(); audioOn();
+  burst('stars', new THREE.Vector3(0, headY() - .3, -1.1), null); if (AC) SFX.magic();
+  try {
+    if (!voice && /^(wis|verwijder) alles|^alles weg/i.test(cmd)) { applyOp({ op: 'clear' }); applyOp({ op: 'env', sky: 'void', ground: 'grid', sea: false, ambient: 'none' }); }
+    else if (BR.status === 'on') { const p = buildPrompt(); const h = await brRequest(voice ? { t: 'voice', audio: voice.audio, mime: voice.mime, sys: p.sys, user: p.user } : { t: 'cmd', text: cmd, sys: p.sys, user: p.user }); history.push(h || cmd); }
+    else if (!voice) { const k = /scheet/i.test(cmd) ? 'scheet' : /eiland/i.test(cmd) ? 'eiland' : null; if (k) { for (const l of DEMO[k]) { applyOp(JSON.parse(l)); await new Promise(r => setTimeout(r, 180)); } } else say('Geen brein verbonden: open brein.html op je computer.'); }
+    else say('Geen brein verbonden: open brein.html op je computer.');
+  } catch (e) { say(String(e?.message || e).slice(0, 110)); }
+  busy = false; $('busy').classList.remove('on'); hud();
+  if (queue.length) { const q = queue.shift(); cast(q[0], q[1]); }
+}
+
+/* ---------- het brein: een pagina op je computer (spraak naar tekst + AI), gekoppeld met een code ---------- */
+const LOCALB = new URLSearchParams(location.search).get('brein') === 'local';
+const BR = { code: '', conn: null, peer: null, status: 'off', timer: 0, pending: new Map(), note: '' };
+function brSet(st) { BR.status = st; const t = { off: 'geen brein verbonden', connecting: 'brein zoeken…', on: '● brein verbonden', away: 'brein niet gevonden, ik blijf zoeken' }[st]; $('brain').textContent = t; $('pairst').textContent = t; $('pairst').classList.toggle('on', st === 'on'); hud(); }
+function brClose() { clearTimeout(BR.timer); try { BR.conn?.close?.(); } catch { } try { BR.peer?.destroy(); } catch { } BR.conn = BR.peer = null; }
+function brRetry() { clearTimeout(BR.timer); if (BR.code) BR.timer = setTimeout(() => brConnect(BR.code), 8000); }
+async function brConnect(code) {
+  brClose(); BR.code = code; if (!validCode(code)) { brSet('off'); return; }
+  brSet('connecting');
+  if (LOCALB) { const bc = new BroadcastChannel('toverdoos-' + code); bc.onmessage = e => brMsg(e.data); BR.conn = { send: d => bc.postMessage(d), close: () => bc.close() }; bc.postMessage({ t: 'hi' }); setTimeout(() => { if (BR.status === 'connecting') { brSet('away'); brRetry(); } }, 1500); return; }
+  try { await loadPeer(); } catch { brSet('away'); brRetry(); return; }
+  const peer = new Peer(); BR.peer = peer;
+  const to = setTimeout(() => { if (BR.peer === peer && BR.status !== 'on') { brSet('away'); brClose(); brRetry(); } }, 15000);
+  peer.on('error', () => { if (BR.peer !== peer) return; clearTimeout(to); brSet('away'); brClose(); brRetry(); });
+  peer.on('open', () => { const c = peer.connect('toverdoos-v1-' + code, { reliable: true });
+    c.on('open', () => { clearTimeout(to); BR.conn = c; c.send({ t: 'hi' }); });
+    c.on('data', brMsg); c.on('error', () => { });
+    c.on('close', () => { if (BR.conn === c) { BR.conn = null; brSet('away'); brRetry(); } }); });
+}
+function brMsg(d) {
+  if (!d || typeof d !== 'object') return;
+  if (d.t === 'hi-back') { brSet('on'); return; }
+  if (d.t === 'ask') { begin(String(d.text || '')); return; }
+  if (d.t === 'status') { BR.note = String(d.text || '').slice(0, 60); hud(); return; }
+  const p = BR.pending.get(d.id); if (!p) return;
+  if (d.t === 'heard') { p.heard = String(d.text || ''); heard(p.heard); }
+  else if (d.t === 'op') applyOp(d.op);
+  else if (d.t === 'done') { BR.pending.delete(d.id); p.ok(p.heard); }
+  else if (d.t === 'err') { BR.pending.delete(d.id); p.no(new Error(d.msg || 'het brein gaf een fout')); }
+}
+function brRequest(payload) { return new Promise((ok, no) => { const id = Math.random().toString(36).slice(2, 10); BR.pending.set(id, { ok, no }); try { BR.conn.send({ ...payload, id }); } catch (e) { BR.pending.delete(id); no(new Error('de verbinding met het brein viel weg')); return; } setTimeout(() => { if (BR.pending.delete(id)) no(new Error('het brein antwoordt niet')); }, 90000); }); }
+
+
+/* ---------- tekst op scherm en in VR ---------- */
+let sayT = 0, lastSay = '', lastHeard = '';
+function say(t) { lastSay = String(t || '').slice(0, 120); $('say').textContent = lastSay; sayT = 7; hud(); }
+function heard(t) { lastHeard = String(t || '').slice(0, 120); $('heard').textContent = lastHeard ? '“' + lastHeard + '”' : ''; hud(); }
+const hudC = document.createElement('canvas'); hudC.width = 1024; hudC.height = 256; const hudX = hudC.getContext('2d');
+const hudTex = new THREE.CanvasTexture(hudC); hudTex.colorSpace = THREE.SRGBColorSpace;
+const hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(.72, .18), new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false, fog: false })); hudMesh.renderOrder = 99; hudMesh.visible = false; scene.add(hudMesh);
+let listening = false, partial = '';
+function hud() {
+  const x = hudX; x.clearRect(0, 0, 1024, 256); x.fillStyle = 'rgba(14,15,28,.78)'; x.beginPath(); x.roundRect(4, 4, 1016, 248, 40); x.fill();
+  x.font = '700 44px system-ui,sans-serif'; x.textBaseline = 'middle'; x.fillStyle = busy ? '#ffc94d' : listening ? '#ff6b5e' : '#a9a395';
+  x.fillText(busy ? '✦ aan het toveren…' + (BR.note ? ' ' + BR.note : '') : listening ? '● ik luister — laat los om te toveren' : BR.status === 'on' ? '○ hou de trekker in en spreek' : '✕ geen brein: open brein.html', 40, 64);
+  x.font = 'italic 40px system-ui,sans-serif'; x.fillStyle = '#f4efe6'; const l1 = partial || (lastHeard ? '“' + lastHeard + '”' : ''); x.fillText(l1.length > 46 ? '…' + l1.slice(-45) : l1, 40, 132);
+  x.font = '600 40px system-ui,sans-serif'; x.fillStyle = '#ffc94d'; x.fillText(sayT > 0 ? lastSay.slice(0, 46) : '', 40, 198); hudTex.needsUpdate = true;
+}
+
+/* ---------- stem: ingedrukt houden, spreken, loslaten; de opname gaat naar het brein ---------- */
+let micStream = null, mrec = null, chunks = [], recT = 0;
+const MIME = (() => { if (!window.MediaRecorder) return ''; for (const m of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) if (MediaRecorder.isTypeSupported(m)) return m; return ''; })();
+const micLive = () => !!micStream && micStream.getAudioTracks().some(t => t.readyState === 'live');
+async function micReady() { if (micLive()) return true; try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); return true; } catch { micStream = null; say('De microfoon is geblokkeerd: typen werkt wel.'); return false; } }
+function micUI() { $('mic').classList.toggle('on', listening); $('mic').textContent = listening ? '● Luistert' : '🎤 Hou in'; hud(); }
+function recStart() {
+  if (listening) return; audioOn();
+  if (BR.status !== 'on') { say('Geen brein verbonden: open brein.html op je computer.'); return; }
+  if (!MIME) { say('Deze browser kan geen stem opnemen.'); return; }
+  if (!micLive()) { micReady(); say('Microfoon gaat aan. Probeer nog eens.'); return; }
+  chunks = []; const r = mrec = new MediaRecorder(micStream, { mimeType: MIME, audioBitsPerSecond: 32000 }); const t0 = performance.now();
+  r.ondataavailable = e => e.data.size && chunks.push(e.data);
+  r.onstop = async () => { if (performance.now() - t0 < 500) return; const blob = new Blob(chunks, { type: MIME }); cast('', { audio: await blob.arrayBuffer(), mime: MIME }); };
+  r.start(); listening = true; if (AC) SFX.click(); micUI();
+}
+function recStop() { if (!listening) return; listening = false; try { mrec.stop(); } catch { } micUI(); }
+$('mic').addEventListener('pointerdown', e => { e.preventDefault(); recStart(); });
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('mic').addEventListener(ev, recStop);
+addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')) { e.preventDefault(); recStart(); } });
+addEventListener('keyup', e => { if (e.code === 'Space') recStop(); });
+
+/* ---------- invoer: scherm ---------- */
+$('bar').addEventListener('submit', e => { e.preventDefault(); const v = $('q').value; $('q').value = ''; cast(v); });
+let started = false;
+function begin(cmd) { if (!started) { started = true; $('start').style.display = 'none'; audioOn(); micReady(); if (!cmd) say(BR.status === 'on' ? 'Zeg of typ wat er moet bestaan.' : 'Geen brein verbonden: alleen de voorbeelden werken.'); } if (cmd) cast(cmd); }
+$('begin').onclick = () => begin();
+$('chips').querySelectorAll('button').forEach(b => b.onclick = () => begin(b.textContent));
+const ray = new THREE.Raycaster(); let drag = null, yaw = 0, pitch = 0;
+function pick(origin, dir, far = 30) { ray.set(origin, dir); ray.far = far; const hits = ray.intersectObjects(world.children, true); for (const h of hits) { let o = h.object; while (o && !o.userData.id) o = o.parent; const t = o && things.get(o.userData.id); if (t && t.group.visible) return { t, point: h.point }; } return null; }
+$('c').addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; $('c').setPointerCapture(e.pointerId); });
+$('c').addEventListener('pointermove', e => { if (!drag || renderer.xr.isPresenting) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy); yaw -= dx * .004; pitch = Math.max(-1.3, Math.min(1.3, pitch - dy * .004)); camera.rotation.set(pitch, yaw, 0); });
+$('c').addEventListener('pointerup', e => { if (drag && drag.moved < 6 && !renderer.xr.isPresenting) { const m = new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(m, camera); const h = pick(ray.ray.origin.clone(), ray.ray.direction.clone()); if (h && (h.t.spec.on?.press || h.t.spec.on?.touch)) { audioOn(); press(h.t); } } drag = null; });
+
+/* ---------- invoer: VR ---------- */
+const hands = [0, 1].map(i => {
+  const c = renderer.xr.getController(i); rig.add(c);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(.018, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffc94d })); c.add(tip);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0xffc94d, transparent: true, opacity: .35 })); line.scale.z = .5; c.add(line);
+  const h = { c, prev: new THREE.Vector3(), vel: new THREE.Vector3(), held: null, on: false };
+  c.addEventListener('connected', () => h.on = true); c.addEventListener('disconnected', () => h.on = false);
+  c.addEventListener('selectstart', () => { const o = c.getWorldPosition(new THREE.Vector3()), d = new THREE.Vector3(0, 0, -1).transformDirection(c.matrixWorld); const hit = pick(o, d, 12);
+    if (hit && (hit.t.spec.on?.press || hit.t.spec.on?.touch)) press(hit.t); else recStart(); });
+  c.addEventListener('selectend', recStop);
+  c.addEventListener('squeezestart', () => { const o = c.getWorldPosition(new THREE.Vector3()); let best = null, bd = .3; for (const t of things.values()) { if (!(t.spec.grab || t.phys)) continue; const d = t.group.getWorldPosition(tmp).add(new THREE.Vector3(0, t.half - t.bottom + t.bottom * 0, 0)).distanceTo(o); if (d < bd + t.half) { bd = d; best = t; } }
+    if (!best) { const d = new THREE.Vector3(0, 0, -1).transformDirection(c.matrixWorld); const hit = pick(o, d, 6); if (hit && (hit.t.spec.grab || hit.t.phys)) best = hit.t; }
+    if (best) { h.held = best; best.held = h; best.vel.set(0, 0, 0); } });
+  c.addEventListener('squeezeend', () => { if (h.held) { h.held.held = null; h.held.phys = true; h.held.vel.copy(h.vel).multiplyScalar(1.3); h.held.base.copy(h.held.group.position); h.held = null; } });
+  return h;
+});
+if (navigator.xr?.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (ok) { $('vr').disabled = false; $('vr').textContent = 'VR in'; } else $('vr').title = 'Geen VR-bril gevonden in deze browser'; }).catch(() => { $('vr').title = 'VR is in dit venster geblokkeerd'; });
+$('vr').onclick = async () => {
+  if (renderer.xr.isPresenting) { renderer.xr.getSession().end(); return; }
+  try { audioOn(); const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] }); camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0); await renderer.xr.setSession(s); hudMesh.visible = true; $('vr').textContent = 'VR uit'; hud();
+    s.addEventListener('end', () => { hudMesh.visible = false; $('vr').textContent = 'VR in'; camera.position.set(0, 1.15, 0); camera.rotation.set(pitch, yaw, 0); resize(); });
+  } catch (e) { say('VR starten lukte niet: ' + (e?.message || e)); }
+};
+
+/* ---------- bewaren bij herladen ---------- */
+let saved = null; const state = () => ({ env, things: [...things.values()].filter(t => !t.spec.ttl).map(t => t.spec).slice(-80) });
+function saveState() { saved = null; }
+try { window.claude?.hot?.snapshot(() => state()); } catch { }
+
+/* ---------- field notes: hou X ingedrukt (desktop: N) ---------- */
+let notes = null;
+try { notes = createFieldNotes({ game: 'toverdoos', renderer, scene, camera, getState: () => ({ lucht: env.sky, grond: env.ground, zee: !!env.sea, dingen: [...things.keys()].slice(-30), laatste_opdracht: lastHeard, brein: BR.status }) }); notes.mountPanel($('fieldnotes')); } catch (e) { console.warn(e); }
+
+/* ---------- lus ---------- */
+const hp = new THREE.Vector3(), hd = new THREE.Vector3(), hudPos = new THREE.Vector3(0, 1, -1);
+let last = performance.now();
+renderer.setAnimationLoop(() => {
+  const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now; clock += dt;
+  sky.position.copy(camera.getWorldPosition(hp)); clouds.rotation.y += dt * .004;
+  if (foam.visible) { const k = foam.userData.r * (1 + Math.sin(clock * .7) * .025); foam.scale.set(k, 1, k); foam.position.y = -.1; foam.material.opacity = .45 + Math.sin(clock * .7) * .25; }
+  if (sea.visible) sea.position.y = -.12 + Math.sin(clock * .7) * .03;
+  if (sayT > 0) { sayT -= dt; if (sayT <= 0) { $('say').textContent = ''; hud(); } }
+  ambientTick(dt);
+  for (const h of hands) { if (!h.on) continue; const p = h.c.getWorldPosition(hd); h.vel.copy(p).sub(h.prev).divideScalar(dt || .016); h.prev.copy(p); }
+  for (const [id, t] of things) {
+    const g = t.group, a = t.spec.anim, k = Math.min(1, (clock - t.born) / .35); g.scale.setScalar(t.s * (k < 1 ? 1 - Math.pow(1 - k, 3) * 1 + Math.sin(k * Math.PI) * .18 : 1));
+    const pk = clock - t.pressed; t.body.scale.y = pk < .25 ? 1 - Math.sin(pk / .25 * Math.PI) * .25 : 1;
+    if (t.held) { t.held.c.getWorldPosition(g.position); g.position.y -= t.half * .5; continue; }
+    if (t.phys) { t.vel.y -= 9.8 * dt; g.position.addScaledVector(t.vel, dt); const fl = t.bottom + (ground.visible || grid.visible ? 0 : -50);
+      if (g.position.y < fl) { g.position.y = fl; if (t.vel.y < -1.2 && AC) SFX.thud(); t.vel.y = Math.abs(t.vel.y) > .8 ? -t.vel.y * .45 : 0; t.vel.x *= .7; t.vel.z *= .7; }
+      if (ground.visible && sea.visible && Math.hypot(g.position.x, g.position.z) > ground.scale.x * 1.15 && g.position.y <= fl + .01) { burst('water', g.position.clone(), null); if (AC) SFX.splash(); removeThing(id, false); continue; } }
+    else if (a && a.type) { const sp = num(a.speed, 1), am = num(a.amp, .1), ph = clock * sp;
+      if (a.type === 'spin') g.rotation[['x', 'y', 'z'].includes(a.axis) ? a.axis : 'y'] += dt * sp * 2;
+      else if (a.type === 'bob') g.position.y = t.base.y + Math.sin(ph * 2) * am;
+      else if (a.type === 'sway') g.rotation.z = t.baseRot.z + Math.sin(ph) * rad(am);
+      else if (a.type === 'wobble') { g.rotation.z = t.baseRot.z + Math.sin(ph * 6) * rad(am); g.rotation.x = t.baseRot.x + Math.cos(ph * 5) * rad(am); }
+      else if (a.type === 'pulse') g.scale.multiplyScalar(1 + Math.sin(ph * 3) * Math.min(.6, am));
+      else if (a.type === 'orbit') { g.position.set(t.base.x + Math.cos(ph) * am, t.base.y + Math.sin(ph * 2.3) * am * .06, t.base.z + Math.sin(ph) * am); g.rotation.y = -ph + (sp >= 0 ? Math.PI : 0); } }
+    if (t.everyT > 0 && t.spec.every) { t.everyT -= dt; if (t.everyT <= 0) { t.everyT = Math.max(.3, num(t.spec.every.s, 3)); if (started) run(t.spec.every.do, t); } }
+    if (t.ttl > 0) { t.ttl -= dt; if (t.ttl <= 0) { removeThing(id); continue; } }
+    if (renderer.xr.isPresenting && (t.spec.on?.press || t.spec.on?.touch)) { const b = new THREE.Box3().setFromObject(t.body).expandByScalar(.025); let ins = false; for (const h of hands) if (h.on && b.containsPoint(h.prev)) ins = true; if (ins && !t.inside) press(t); t.inside = ins; }
+  }
+  for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.life -= dt; if (b.life <= 0) { scene.remove(b.m); b.m.material.dispose(); bits.splice(i, 1); continue; } b.v.y += b.g * dt; b.v.multiplyScalar(1 - dt * .8); b.m.position.addScaledVector(b.v, dt); if (b.grow) b.m.scale.multiplyScalar(1 + dt * .9); b.m.material.opacity = Math.min(b.o, b.life * 2 * b.o); }
+  if (hudMesh.visible) { camera.getWorldPosition(hp); camera.getWorldDirection(hd); hd.y = 0; hd.normalize(); const target = hp.clone().addScaledVector(hd, .95); target.y = hp.y - .42; hudPos.lerp(target, Math.min(1, dt * 2.2)); hudMesh.position.copy(hudPos); hudMesh.lookAt(hp); }
+  if (notes) { const xs = renderer.xr.getSession(); if (xs) for (const src of xs.inputSources) if (src.handedness === 'left' && src.gamepad) notes.button(!!src.gamepad.buttons[4]?.pressed, src); notes.frame(dt); }
+  renderer.render(scene, camera);
+});
+
+/* ---------- start ---------- */
+function start(d) { setEnv(d?.env || { sky: 'void', ground: 'grid' }); (d?.things || []).forEach(s => addThing(s, true)); if (d?.things?.length) { started = true; $('start').style.display = 'none'; } hud(); }
+if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
+{ const c = (localStorage.getItem('toverdoos-code') || localStorage.getItem('fieldnotes-code') || (LOCALB ? 'TEST' : '')).toUpperCase(); $('code').value = c; if (validCode(c)) brConnect(c);
+  $('code').addEventListener('input', () => { const v = $('code').value.toUpperCase().trim(); if (validCode(v)) { try { localStorage.setItem('toverdoos-code', v); } catch { } brConnect(v); } else if (!v) { brClose(); BR.code = ''; brSet('off'); } });
+  $('code').addEventListener('keydown', e => e.stopPropagation()); }
+window.__tv = { cast, things, applyOp, DEMO, setEnv, BR };
+</script>
+</body>
+</html>
