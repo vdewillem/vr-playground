@@ -37,7 +37,7 @@ canvas{display:block}button{font:inherit;cursor:pointer}
     <div><h2>VR</h2><ul>
       <li><b>Grip</b> the wheel or a lever. Right lever is power (clicks into neutral), left lever climbs and sinks.</li>
       <li><b>Right trigger</b>: hold to swing the hook, let go to throw. Hold again to reel it in. Look down through the hatch in the deck, or lean over the rail.</li>
-      <li>Hook <b>logs</b>, <b>crates</b>, <b>casks</b> and <b>berries</b>. Hook the <b>water</b> for a bucket, and sometimes a fish.</li>
+      <li>Hook <b>logs</b>, <b>crates</b>, <b>casks</b> and <b>berries</b>. Hook the <b>water</b> for a bucket, and sometimes a fish (drop it on the ripples of a shoal for a sure catch). Hook <b>deer</b> in the meadows.</li>
       <li><b>Left trigger</b>: teleport across the deck. <b>Left stick sideways</b>: turn 30°.</li>
       <li>At home, point at the workshop board and pull the trigger to build. <b>A/B/Y</b>: foghorn.</li>
       <li><b>X</b> (left): hold and talk to leave a field note.</li>
@@ -45,7 +45,7 @@ canvas{display:block}button{font:inherit;cursor:pointer}
     <div><h2>Desktop</h2><ul>
       <li><b>Mouse</b>: look. <b>A/D</b> wheel, <b>C</b> centre. <b>W/S</b> power. <b>R/F</b> climb/sink.</li>
       <li><b>Hold left mouse</b> to swing the hook, release to throw, hold again to reel in.</li>
-      <li>At home: <b>1–4</b> to build. <b>H</b>: foghorn. Hold <b>N</b>: field note.</li>
+      <li>At home: <b>1–6</b> to build. <b>H</b>: foghorn. Hold <b>N</b>: field note.</li>
     </ul><p style="margin:8px 0 0;opacity:.8">To moor: come in slowly (speed needle in the green) next to a mast, level with its lamp. Progress is saved when you moor.</p></div>
   </div>
   <div id="fieldnotes"></div>
@@ -54,7 +54,7 @@ canvas{display:block}button{font:inherit;cursor:pointer}
 #hud{position:fixed;left:14px;top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:13px;display:none;pointer-events:none;font-variant-numeric:tabular-nums}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.6;display:none;pointer-events:none}
 </style>
-<div id="hud">A/D steer · W/S power · R/F climb/sink · mouse: hook · 1–4 build at home · H horn · hold N note</div><div id="cross"></div>
+<div id="hud">A/D steer · W/S power · R/F climb/sink · mouse: hook · 1–6 build at home · H horn · hold N note</div><div id="cross"></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
@@ -297,12 +297,12 @@ function say(a,b,dur=6){mx.clearRect(0,0,1024,220);mx.fillStyle='rgba(30,16,8,.6
   mx.font='800 84px "Avenir Next","Segoe UI",system-ui,sans-serif';mx.fillText(a,512,105);mx.font='500 46px "Avenir Next","Segoe UI",system-ui,sans-serif';mx.fillStyle='#ffc27a';mx.fillText(b||'',512,175);mtex.needsUpdate=true;msgT=dur}
 
 /* ---------- expedition state, saved in this browser ---------- */
-const G={res:{wood:3,water:4,food:4},up:{rope:false,hold:false,engine:false,gas:false},relic:{core:false,lift:false},done:{island:false,flag:false}};
+const G={res:{wood:3,water:4,food:4},up:{rope:false,hold:false,engine:false,gas:false,winch:false,barrel:false},relic:{core:false,lift:false},done:{island:false,flag:false,wrecks:[false,false,false],logs:false}};
 const FRESH=JSON.stringify(G);
 const cap=()=>G.up.hold?{wood:24,water:12,food:12}:{wood:12,water:6,food:6};
 const SAVE='aerostat-expedition-v1';
 function save(){try{localStorage.setItem(SAVE,JSON.stringify(G))}catch(e){}}
-function applyState(s){for(const k of['res','up','relic','done'])Object.assign(G[k],s[k]);flag.visible=G.done.flag}
+function applyState(s){for(const k of['res','up','relic','done'])Object.assign(G[k],JSON.parse(JSON.stringify(s[k]||{})));if(!Array.isArray(G.done.wrecks))G.done.wrecks=[false,false,false];flag.visible=G.done.flag;if(typeof WRECKS!=='undefined')WRECKS.forEach((w,i)=>{w.box.visible=!G.done.wrecks[i];w.box.position.set(w.bx,w.by,w.bz)})}
 try{const s=JSON.parse(localStorage.getItem(SAVE)||'null');if(s&&s.res)applyState(s)}catch(e){}
 $('bnew').onclick=()=>{applyState(JSON.parse(FRESH));save();$('vrnote').textContent='A new expedition is ready.'};
 
@@ -339,12 +339,12 @@ const aimRing=new THREE.Mesh(new THREE.RingGeometry(2.4,3.0,40).rotateX(-Math.PI
 function itemNear(x,z,y,r){let best=null,bd=r;for(const it of items){if(!it.alive)continue;const d=Math.hypot(it.x-x,it.z-z);if(d<bd&&Math.abs(it.y-y)<6){bd=d;best=it}}return best}
 const shipVel=new V3();const flash={wood:0,water:0,food:0};
 function gain(k,n){const c=cap()[k],b=G.res[k];G.res[k]=Math.min(c,G.res[k]+n);flash[k]=1;if(G.res[k]<=b+0.01)say('Hold is full','build the cargo hold at home',3)}
-function resetHook(){HK.wait=true;HK.ph='idle';HK.it=null;HK.bucket=HK.fish=HK.cairn=false;hookMesh.visible=bucketMesh.visible=rope.visible=false;for(const t in carried)carried[t].visible=false}
+function resetHook(){if(typeof act2Reset==='function')act2Reset();HK.wait=true;HK.ph='idle';HK.it=null;HK.bucket=HK.fish=HK.cairn=false;hookMesh.visible=bucketMesh.visible=rope.visible=false;for(const t in carried)carried[t].visible=false}
 function collect(){
   if(HK.it){const g=ITEM[HK.it.t].g;for(const k in g)gain(k,g[k]);HK.it.resp=240;sfx('pop')}
-  if(HK.bucket){gain('water',1);if(HK.fish){gain('food',1);say('A fish!','',2)}sfx('pop')}
+  if(HK.bucket){gain('water',1);if(HK.fish){gain('food',1);say(HK.big?'A big fish!':'A fish!',HK.big?'you dropped the bucket right into a shoal':'',2)}sfx('pop')}
   if(HK.cairn){G.done.flag=true;flag.visible=true;save();say('Flag planted','on the summit, because it is there',9);chime()}
-  hapt(0.7,60);resetHook()}
+  act2Collect();hapt(0.7,60);resetHook()}
 function hookUpdate(dt,hand,dir,held){
   if(!held)HK.wait=false;if(HK.ph==='idle'&&held&&!HK.wait){HK.ph='aim';HK.ch=0}
   if(HK.ph==='aim'){HK.ch=Math.min(1,HK.ch+dt*1.1);const v0=dir.clone().multiplyScalar(8+26*HK.ch).add(shipVel);
@@ -356,18 +356,99 @@ function hookUpdate(dt,hand,dir,held){
   if(HK.ph==='fly'){HK.v.y-=9.8*dt;if(HK.v.y<0){const gy0=Math.max(H(HK.p.x,HK.p.z),WL),t=itemNear(HK.p.x,HK.p.z,gy0,ASSIST);if(t&&HK.p.y-t.y<25){const dx=t.x-HK.p.x,dz=t.z-HK.p.z,d=Math.hypot(dx,dz)||1;HK.v.x+=dx/d*Math.min(d,8)*dt*1.6;HK.v.z+=dz/d*Math.min(d,8)*dt*1.6}}HK.p.addScaledVector(HK.v,dt);
     if(HK.p.distanceTo(hand)>ropeMax()){HK.p.sub(hand).setLength(ropeMax()).add(hand);HK.ph='reel'}
     else{for(const it of items){if(!it.alive)continue;if(Math.hypot(it.x-HK.p.x,it.z-HK.p.z)<CATCH&&Math.abs(it.y-HK.p.y)<5){HK.it=it;it.alive=false;setInst(it,false);sparkle(it,false);carried[it.t].visible=true;HK.ph='reel';sfx('catch');hapt(0.8,80);break}}
+      if(HK.ph==='fly')catchExtra();
       if(HK.ph==='fly'&&!G.done.flag&&HK.p.distanceTo(cairn.position)<6){HK.ph='reel';HK.cairn=true;sfx('catch')}
-      const gy=H(HK.p.x,HK.p.z);if(HK.ph==='fly'&&HK.p.y<=Math.max(gy,WL)+0.3){if(gy<WL){HK.bucket=true;HK.fish=R()<0.35;sfx('splash')}else sfx('thud');HK.p.y=Math.max(gy,WL)+0.3;HK.ph='reel'}}}
+      const gy=H(HK.p.x,HK.p.z);if(HK.ph==='fly'&&HK.p.y<=Math.max(gy,WL)+0.3){if(gy<WL){HK.bucket=true;HK.big=shoalNear(HK.p);HK.fish=HK.big||R()<0.35;sfx('splash')}else sfx('thud');HK.p.y=Math.max(gy,WL)+0.3;HK.ph='reel'}}}
   if(HK.ph==='reel'){const to=hand.clone().sub(HK.p),L=to.length();
     if(L>ropeMax())HK.p.addScaledVector(to,(L-ropeMax())/L);
-    if(held){const sp=(HK.it||HK.bucket)?13:20;if(L<1.4){collect();return}
+    if(held){const heavy=HK.it||HK.bucket||HK.deer||HK.box!=null,sp=heavy?(G.up.winch?24:13):20;if(L<1.4){collect();return}
       const gy=Math.max(H(HK.p.x,HK.p.z),WL),hd=Math.hypot(to.x,to.z);
-      if(!HK.it&&!HK.bucket&&!HK.cairn&&HK.p.y<gy+1.5&&hd>Math.max(6,(hand.y-gy)*0.7)){const k=Math.min(1,sp*dt/hd);HK.p.x+=to.x*k;HK.p.z+=to.z*k;HK.p.y=Math.max(H(HK.p.x,HK.p.z),WL)+0.3;
+      if(!heavy&&!HK.cairn&&HK.p.y<gy+1.5&&hd>Math.max(6,(hand.y-gy)*0.7)){const k=Math.min(1,sp*dt/hd);HK.p.x+=to.x*k;HK.p.z+=to.z*k;HK.p.y=Math.max(H(HK.p.x,HK.p.z),WL)+0.3;
         for(const it of items){if(it.alive&&Math.hypot(it.x-HK.p.x,it.z-HK.p.z)<5.5&&Math.abs(it.y-HK.p.y)<4){HK.it=it;it.alive=false;setInst(it,false);sparkle(it,false);carried[it.t].visible=true;sfx('catch');hapt(0.8,80);break}}}
       else HK.p.addScaledVector(to,Math.min(1,sp*dt/L));HK.rt=(HK.rt||0)+dt;if(HK.rt>0.09){HK.rt=0;sfx('click');hapt(0.15,8)}}}
   const on=HK.ph==='fly'||HK.ph==='reel';hookMesh.visible=rope.visible=on;
   if(on){hookMesh.position.copy(HK.p);const rp=ropeG.attributes.position;rp.setXYZ(0,hand.x,hand.y,hand.z);rp.setXYZ(1,HK.p.x,HK.p.y,HK.p.z);rp.needsUpdate=true;
-    if(HK.it)carried[HK.it.t].position.copy(HK.p).y-=1.1;bucketMesh.visible=HK.bucket;if(HK.bucket)bucketMesh.position.copy(HK.p).y-=0.5}}
+    if(HK.it)carried[HK.it.t].position.copy(HK.p).y-=1.1;act2Carry();bucketMesh.visible=HK.bucket;if(HK.bucket)bucketMesh.position.copy(HK.p).y-=0.5}}
+
+
+/* =================== ACT II: deer, fish shoals, a wandering thunderstorm, three lost airships =================== */
+// deer herds in the meadows: hook one for food; they bolt when the ship comes in low
+const deer=[];
+{const dm=mat(0x8a5a32,0.9),dl=mat(0xc8a070,0.9);
+  const make=()=>{const g=new THREE.Group();put(g,new THREE.BoxGeometry(1.5,0.75,0.55),dm,0,1.15,0);const n=put(g,new THREE.BoxGeometry(0.3,0.65,0.3),dm,0.78,1.62,0);n.rotation.z=-0.5;
+    put(g,new THREE.BoxGeometry(0.52,0.3,0.28),dm,1.05,1.95,0);put(g,new THREE.BoxGeometry(0.16,0.2,0.3),dl,-0.8,1.38,0);
+    for(const s of[-1,1]){const a=put(g,new THREE.BoxGeometry(0.05,0.5,0.05),dl,0.98,2.32,s*0.12);a.rotation.x=s*0.45}
+    g.userData.legs=[[-0.55,-0.18],[-0.55,0.18],[0.55,-0.18],[0.55,0.18]].map(([x,z])=>{const p=new THREE.Group();p.position.set(x,0.85,z);g.add(p);put(p,new THREE.BoxGeometry(0.12,0.85,0.12),dl,0,-0.42,0);return p});
+    scene.add(g);return g};
+  let herds=0;for(let t=0;t<20000&&herds<8;t++){const cx=rr(-900,1700),cz=rr(-1700,1700);if(!forestOK(cx,cz)||dens(cx,cz)>0.36||slope(cx,cz)>0.25)continue;herds++;
+    for(let i=0;i<6;i++){const x=cx+rr(-12,12),z=cz+rr(-12,12);deer.push({g:make(),hx:cx,hz:cz,x,z,y:H(x,z),a:rr(0,6.28),tx:x,tz:z,wait:rr(0,4),flee:0,alive:true,resp:0,ph:R()*6})}}}
+function deerUpdate(dt){const agl=F.y-Math.max(H(F.x,F.z),WL);
+  for(const d of deer){if(!d.alive){if(d.resp>0&&(d.resp-=dt)<=0){d.alive=true;d.x=d.hx;d.z=d.hz;d.g.visible=true}continue}if(HK.deer===d)continue;
+    const sx=d.x-F.x,sz=d.z-F.z,sd=Math.hypot(sx,sz);if(sd<55&&agl<70&&d.flee<=0)d.flee=rr(3,5);
+    let vx=0,vz=0;if(d.flee>0){d.flee-=dt;const k=9/(sd||1);vx=sx*k;vz=sz*k;if(Math.hypot(d.x-d.hx,d.z-d.hz)>140){vx=(d.hx-d.x)*0.2;vz=(d.hz-d.z)*0.2}}
+    else{d.wait-=dt;if(d.wait<0){d.tx=d.hx+rr(-22,22);d.tz=d.hz+rr(-22,22);d.wait=rr(4,10)}const tx=d.tx-d.x,tz=d.tz-d.z,td=Math.hypot(tx,tz);if(td>1){vx=tx/td*1.3;vz=tz/td*1.3}}
+    d.x+=vx*dt;d.z+=vz*dt;d.y=H(d.x,d.z);const sp=Math.hypot(vx,vz);if(sp>0.2)d.a=Math.atan2(-vz,vx);d.ph+=dt*sp*2.2;
+    d.g.position.set(d.x,d.y,d.z);d.g.rotation.y=d.a;d.g.userData.legs.forEach((l,i)=>l.rotation.z=sp>0.2?Math.sin(d.ph+(i%2?Math.PI:0)+(i>1?1.2:0))*Math.min(0.7,sp*0.12):0)}}
+// fish shoals: ripples on the water; a bucket dropped nearby brings up a big catch
+const shoals=[];
+{const rm=()=>new THREE.MeshBasicMaterial({color:0xdff6ff,transparent:true,opacity:0.6,depthWrite:false});
+  for(let t=0;t<8000&&shoals.length<8;t++){let x,z;if(R()<0.5){z=rr(-1700,1700);x=riverX(z)+rr(-6,6)}else{const a=rr(0,6.283),q=rr(10,140);x=-120+Math.cos(a)*q;z=150+Math.sin(a)*q}
+    if(H(x,z)>WL-2)continue;const rings=[0,1,2].map(i=>{const m=new THREE.Mesh(new THREE.RingGeometry(0.9,1.1,32).rotateX(-Math.PI/2),rm());m.position.set(x,WL+0.15,z);scene.add(m);return m});
+    const fish=put(scene,new THREE.SphereGeometry(0.35,8,6),mat(0xc0c8d0,0.4),x,WL,z);fish.scale.set(1.8,0.7,0.7);shoals.push({x,z,rings,fish,jt:rr(0,6)})}}
+const shoalNear=p=>shoals.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<10);
+function shoalUpdate(dt){const T=U.uT.value;for(const s of shoals){s.rings.forEach((r,i)=>{const f=(T*0.35+i/3)%1;r.scale.setScalar(1+f*5);r.material.opacity=0.55*(1-f)});
+  s.jt-=dt;const j=clamp(1-s.jt/0.9,0,1);s.fish.visible=s.jt<0.9&&s.jt>0;if(s.fish.visible){s.fish.position.set(s.x+(j-0.5)*3,WL+Math.sin(j*Math.PI)*1.6,s.z);s.fish.rotation.z=(0.5-j)*2}
+  if(s.jt<0)s.jt=rr(3,8)}}
+// a thunderstorm that drifts across the map: gusts, rain (catch it with rain barrels) and lightning
+const STORM={x:0,z:0,r:260,in:0};
+const stormG=new THREE.Group();scene.add(stormG);
+{const b=SB();for(let i=0;i<1100;i++){const a=rr(0,6.283),q=STORM.r*Math.sqrt(R()),y=rr(0,170)*(1-q/STORM.r*0.5);b.add(Math.cos(a)*q,380+y,Math.sin(a)*q,mulc([0.07,0.075,0.09],0.6+0.9*(y/170)),rr(40,75))}
+  stormG.add(solid(b,SPV,{uDen:{value:0.0004},uMax:{value:160}}));
+  const r=SB(),RS=[];for(let i=0;i<2600;i++){const a=rr(0,6.283),q=STORM.r*0.85*Math.sqrt(R());r.add(Math.cos(a)*q,0,Math.sin(a)*q,[0.22,0.25,0.3],rr(0.25,0.5));RS.push(R())}
+  const RV=`attribute vec3 color;attribute float size,aR;uniform float uH,uT,uMax;varying vec3 vC;varying float vF;
+   void main(){vec3 p=position;p.y=380.-mod(uT*28.+aR*380.,380.);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
+    gl_PointSize=clamp(size*projectionMatrix[1][1]*uH*0.5/-mv.z,1.,uMax);vC=color;vF=0.;}`;
+  const rain=new THREE.Points(sgeo(r,{aR:new THREE.Float32BufferAttribute(RS,1)}),new THREE.ShaderMaterial({uniforms:{uH:U.uH,uT:U.uT,uMax:{value:6}},vertexShader:RV,fragmentShader:GPF,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+  rain.frustumCulled=false;rain.renderOrder=6;stormG.add(rain)}
+const boltG=new THREE.BufferGeometry().setFromPoints(Array.from({length:14},()=>new V3())),bolt=new THREE.Line(boltG,new THREE.LineBasicMaterial({color:0xeef4ff}));bolt.frustumCulled=false;bolt.visible=false;scene.add(bolt);
+const hemi=scene.children.find(o=>o.isHemisphereLight);let boltT=6,flashT=0,rainWarned=false;
+function stormUpdate(dt){const t=U.uT.value*0.0045;STORM.x=250+Math.cos(t)*900;STORM.z=-150+Math.sin(t*1.3)*850;stormG.position.set(STORM.x,0,STORM.z);
+  const d=Math.hypot(F.x-STORM.x,F.z-STORM.z);STORM.in=sm(STORM.r*1.05,STORM.r*0.7,d)*(F.y<560?1:0.3);
+  if(STORM.in>0.3){if(G.up.barrel)gain('water',dt/6*STORM.in);else if(!rainWarned){rainWarned=true;say('Rain!','rain barrels at the workshop would catch it',6)}}
+  boltT-=dt;if(boltT<0){boltT=rr(5,13);const a=rr(0,6.283),q=STORM.r*0.8*Math.sqrt(R()),bx=STORM.x+Math.cos(a)*q,bz=STORM.z+Math.sin(a)*q,gy=Math.max(H(bx,bz),WL),pos=boltG.attributes.position;
+    for(let i=0;i<14;i++){const f=i/13;pos.setXYZ(i,bx+(i&&i<13?rr(-9,9):0),380+(gy-380)*f,bz+(i&&i<13?rr(-9,9):0))}pos.needsUpdate=true;bolt.visible=true;flashT=0.18;
+    const dist=Math.hypot(bx-F.x,bz-F.z);setTimeout(()=>thunder(clamp(1-dist/1600,0.08,1)),dist/340*1000)}
+  if(flashT>0){flashT-=dt;hemi.intensity=1+5*flashT/0.18;if(flashT<=0){bolt.visible=false;hemi.intensity=1}}}
+function thunder(v){if(!AC)return;const s=AC.createBufferSource();s.buffer=A.nb;const f=A.filt('lowpass',180+v*260),g=A.gain(0);s.connect(f);f.connect(g);g.connect(A.M);const t=AC.currentTime;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.5*v,t+0.05);g.gain.exponentialRampToValueAtTime(0.0001,t+3.5);s.start(t,rr(0,0.5));s.stop(t+3.6)}
+// three lost airships, each with a heavy strongbox (the steam winch lifts it)
+const WRECKS=[
+  {name:'the desert wreck',hint:'deep in the south-western dunes',p:pick(-1650,-1450,220,(x,z,h)=>-slope(x,z)*40)},
+  {name:'the northern wreck',hint:'in a valley far to the north',p:pick(250,-1700,180,(x,z,h)=>-h*0.3-slope(x,z)*40)},
+  {name:'the ridge wreck',hint:'high on a ridge in the summit storm',p:pick(PEAK[0]-260,PEAK[1]-160,160,(x,z,h)=>h-slope(x,z)*80)}];
+const smokeB=SB();
+WRECKS.forEach((w,i)=>{const[x,z]=w.p,gy=H(x,z);w.x=x;w.z=z;w.gy=gy;const g=new THREE.Group();g.position.set(x,gy,z);g.rotation.y=rr(0,6.28);scene.add(g);
+  const gm=put(g,new THREE.BoxGeometry(7,2.4,3),mat(0x4a3a2a),0,0.9,0);gm.rotation.z=0.25;gm.rotation.x=-0.15;
+  for(let k=0;k<6;k++){const r=put(g,new THREE.TorusGeometry(6-Math.abs(k-2.5)*0.9,0.14,6,24,Math.PI*rr(1.1,1.6)),iron,-10+k*4,1.5,0);r.rotation.y=Math.PI/2;r.rotation.z=rr(-0.3,0.3)+(k>3?0.6:0)}
+  for(let k=0;k<4;k++){const f=put(g,new THREE.PlaneGeometry(rr(4,7),rr(3,5)),new THREE.MeshStandardMaterial({color:0x8a8070,side:THREE.DoubleSide,roughness:1}),-8+k*4,rr(2,4),rr(-3,3));f.rotation.set(rr(-1,1),rr(0,3),rr(-1,1))}
+  w.box=put(scene,new THREE.BoxGeometry(1.3,1.0,1.0),new THREE.MeshStandardMaterial({color:0x5a3a20,metalness:0.3,roughness:0.6}),0,0,0);
+  put(w.box,new THREE.BoxGeometry(1.35,0.12,1.05),new THREE.MeshStandardMaterial({color:0xc9a25a,metalness:0.8,roughness:0.3}),0,0.3,0);
+  const bp=g.localToWorld(new V3(4,0,3));w.bx=bp.x;w.bz=bp.z;w.by=H(bp.x,bp.z)+0.5;w.box.position.set(w.bx,w.by,w.bz);w.box.visible=!G.done.wrecks[i];
+  for(let k=0;k<200;k++){const y=Math.pow(R(),0.8)*120;smokeB.add(x+y*0.3+rr(-2,2)*(1+y*0.05),gy+2+y,z+rr(-2,2)*(1+y*0.05),mulc([0.16,0.15,0.14],0.8+0.4*R()),3+y*0.18,0.6)}});
+const smokeP=solid(smokeB,SPV,{uDen:{value:0.0005},uMax:{value:120}});scene.add(smokeP);
+function catchExtra(){
+  for(const d of deer){if(d.alive&&Math.hypot(d.x-HK.p.x,d.z-HK.p.z)<5&&Math.abs(d.y+1-HK.p.y)<4){HK.deer=d;HK.ph='reel';sfx('catch');hapt(0.8,80);return true}}
+  for(let i=0;i<3;i++){const w=WRECKS[i];if(G.done.wrecks[i]||Math.hypot(w.bx-HK.p.x,w.bz-HK.p.z)>=5||Math.abs(w.by-HK.p.y)>=4)continue;
+    if(!G.up.winch){sfx('deny');say('Too heavy','build the steam winch at home',5);HK.ph='reel';return true}HK.box=i;HK.ph='reel';sfx('catch');hapt(0.9,120);return true}
+  return false}
+function act2Carry(){if(HK.deer)HK.deer.g.position.copy(HK.p).y-=2.2;if(HK.box!=null)WRECKS[HK.box].box.position.copy(HK.p).y-=1}
+function act2Collect(){let got=false;
+  if(HK.deer){gain('food',3);HK.deer.alive=false;HK.deer.resp=300;HK.deer.g.visible=false;say('A deer','+3 food',3);got=true}
+  if(HK.box!=null){const i=HK.box;G.done.wrecks[i]=true;WRECKS[i].box.visible=false;gain('wood',4);const n=G.done.wrecks.filter(Boolean).length;say('Strongbox recovered',`logbook ${n} of 3 · +4 wood`,7);chime();save();got=true}
+  if(HK.big){gain('food',1)}return got}
+function act2Reset(){if(HK.box!=null&&!G.done.wrecks[HK.box]){const w=WRECKS[HK.box];w.box.position.set(w.bx,w.by,w.bz)}if(HK.deer&&HK.deer.alive){const d=HK.deer;d.g.position.set(d.x,d.y,d.z)}HK.deer=null;HK.box=null;HK.big=false}
+function act2Update(dt){deerUpdate(dt);shoalUpdate(dt);stormUpdate(dt)}
+function nearestWreck(){let best=null,bd=1e9;WRECKS.forEach((w,i)=>{if(G.done.wrecks[i])return;const d=Math.hypot(w.x-F.x,w.z-F.z);if(d<bd){bd=d;best=w}});return best}
 
 /* ---------- wind: a westerly jet stream up high, and a storm around the summit ---------- */
 function windAt(x,y,z){let wx=1.5+12.5*sm(500,580,y),wz=0;const dx=x-PEAK[0],dz=z-PEAK[1],dp=Math.hypot(dx,dz);
@@ -382,13 +463,14 @@ function windAt(x,y,z){let wx=1.5+12.5*sm(500,580,y),wz=0;const dx=x-PEAK[0],dz=
 
 /* ---------- workshop upgrades ---------- */
 const UPS=[{k:'rope',name:'Long rope',wood:5,desc:'hook reach 45 m to 80 m'},{k:'hold',name:'Cargo hold',wood:8,desc:'twice the storage'},
-  {k:'engine',name:'Engine',wood:8,relic:'core',desc:'faster, pushes through wind'},{k:'gas',name:'Gas cell',wood:10,relic:'lift',desc:'climb to 830 m'}];
+  {k:'engine',name:'Engine',wood:8,relic:'core',desc:'faster, pushes through wind'},{k:'gas',name:'Gas cell',wood:10,relic:'lift',desc:'climb to 830 m'},
+  {k:'barrel',name:'Rain barrels',wood:6,desc:'fill up with water inside storms'},{k:'winch',name:'Steam winch',wood:8,food:3,desc:'lifts strongboxes, reels in fast'}];
 const RELIC={core:'burner core (oasis)',lift:'lift gas (mountain hut)'};
-const canBuy=u=>!G.up[u.k]&&G.res.wood>=u.wood&&(!u.relic||G.relic[u.relic]);
+const canBuy=u=>!G.up[u.k]&&G.res.wood>=u.wood&&G.res.food>=(u.food||0)&&(!u.relic||G.relic[u.relic]);
 let moored=null,moorT=0,moorSite=null,boardHover=-1;
 function buy(i){const u=UPS[i];if(!u||!moored||moored.kind!=='home'||G.up[u.k])return;
-  if(!canBuy(u)){sfx('deny');say(u.name,u.relic&&!G.relic[u.relic]?'needs '+RELIC[u.relic]:`needs ${u.wood} wood`,4);return}
-  G.res.wood-=u.wood;G.up[u.k]=true;chime();hapt(0.8,120);say('Built: '+u.name,u.desc,6);save();drawBoard()}
+  if(!canBuy(u)){sfx('deny');say(u.name,u.relic&&!G.relic[u.relic]?'needs '+RELIC[u.relic]:`needs ${u.wood} wood`+(u.food?` and ${u.food} food`:''),4);return}
+  G.res.wood-=u.wood;G.res.food-=(u.food||0);G.up[u.k]=true;chime();hapt(0.8,120);say('Built: '+u.name,u.desc,6);save();drawBoard()}
 const bc=document.createElement('canvas');bc.width=768;bc.height=560;const bx=bc.getContext('2d'),btex=new THREE.CanvasTexture(bc);btex.colorSpace=THREE.SRGBColorSpace;
 const board=new THREE.Mesh(new THREE.PlaneGeometry(0.84,0.613),new THREE.MeshBasicMaterial({map:btex}));board.rotation.order='YXZ';board.position.set(1.36,1.16,-3.68);board.rotation.set(-0.5,-0.34,0);Z.add(board);board.visible=false;
 function iconWood(x,cx,cy,s=1){x.save();x.translate(cx,cy);x.scale(s,s);x.fillStyle='#a8743e';x.fillRect(-22,-8,44,16);x.fillStyle='#e0b070';x.beginPath();x.ellipse(22,0,6,8,0,0,7);x.fill();x.restore()}
@@ -398,13 +480,15 @@ function iconRelic(x,k,cx,cy,on){x.save();x.translate(cx,cy);x.globalAlpha=on?1:
   if(k==='core'){x.fillStyle='#ff9a3a';x.beginPath();for(let i=0;i<16;i++){const a=i/16*6.283,r=i%2?11:16;x.lineTo(Math.cos(a)*r,Math.sin(a)*r)}x.fill();x.fillStyle='#21160e';x.beginPath();x.arc(0,0,5,0,7);x.fill()}
   else{x.fillStyle='#7ac0f0';x.fillRect(-8,-10,16,22);x.fillRect(-4,-16,8,6)}x.restore()}
 function drawBoard(){const x=bx;x.fillStyle='#21160e';x.fillRect(0,0,768,560);x.strokeStyle='#c9a25a';x.lineWidth=6;x.strokeRect(6,6,756,548);
-  x.fillStyle='#ffc27a';x.font='800 34px system-ui';x.textAlign='left';x.fillText('WORKSHOP',30,46);x.font='500 22px system-ui';x.fillStyle='#9a8a70';x.fillText(desk?'press 1–4 to build':'point and pull the trigger',250,44);
-  UPS.forEach((u,i)=>{const y=70+i*120,done=G.up[u.k],ok=canBuy(u);
-    x.fillStyle=i===boardHover?'#3a2a1e':'#2a1c12';x.fillRect(20,y,728,108);x.strokeStyle=done?'#5fae48':ok?'#ffb35c':'#4a3a2a';x.lineWidth=3;x.strokeRect(20,y,728,108);
-    x.fillStyle=done?'#9be27a':'#f2e6cc';x.font='700 32px system-ui';x.fillText((desk?(i+1)+'  ':'')+u.name,40,y+44);x.font='500 22px system-ui';x.fillStyle='#b8a888';x.fillText(u.desc,40,y+80);
-    if(done){x.fillStyle='#9be27a';x.font='800 30px system-ui';x.fillText('BUILT',620,y+66)}
-    else{iconWood(x,500,y+56,1);x.fillStyle=G.res.wood>=u.wood?'#f2e6cc':'#e0603a';x.font='700 30px system-ui';x.fillText(u.wood,532,y+66);if(u.relic)iconRelic(x,u.relic,620,y+56,G.relic[u.relic]);
-      x.fillStyle=ok?'#ffb35c':'#5a4a36';x.font='800 26px system-ui';x.fillText(ok?'BUILD':'',665,y+66)}});
+  x.fillStyle='#ffc27a';x.font='800 34px system-ui';x.textAlign='left';x.fillText('WORKSHOP',30,46);x.font='500 22px system-ui';x.fillStyle='#9a8a70';x.fillText(desk?'press 1–6 to build':'point and pull the trigger',250,44);
+  UPS.forEach((u,i)=>{const y=66+i*80,done=G.up[u.k],ok=canBuy(u);
+    x.fillStyle=i===boardHover?'#3a2a1e':'#2a1c12';x.fillRect(20,y,728,72);x.strokeStyle=done?'#5fae48':ok?'#ffb35c':'#4a3a2a';x.lineWidth=3;x.strokeRect(20,y,728,72);
+    x.fillStyle=done?'#9be27a':'#f2e6cc';x.font='700 28px system-ui';x.fillText((desk?(i+1)+'  ':'')+u.name,40,y+32);x.font='500 19px system-ui';x.fillStyle='#b8a888';x.fillText(u.desc,40,y+60);
+    if(done){x.fillStyle='#9be27a';x.font='800 28px system-ui';x.fillText('BUILT',640,y+46)}
+    else{iconWood(x,440,y+36,0.8);x.fillStyle=G.res.wood>=u.wood?'#f2e6cc':'#e0603a';x.font='700 26px system-ui';x.fillText(u.wood,464,y+46);
+      if(u.food){iconFish(x,522,y+36,0.8);x.fillStyle=G.res.food>=u.food?'#f2e6cc':'#e0603a';x.fillText(u.food,546,y+46)}
+      if(u.relic)iconRelic(x,u.relic,540,y+36,G.relic[u.relic]);
+      x.fillStyle=ok?'#ffb35c':'#5a4a36';x.font='800 24px system-ui';x.fillText(ok?'BUILD':'',648,y+46)}});
   btex.needsUpdate=true}
 
 /* ---------- arriving at a place ---------- */
@@ -414,6 +498,7 @@ function onMoor(s){chime();hapt(0.8,200);const c=cap();
   else if(s.kind==='hut'){if(G.relic.lift||G.up.gas)say('Mountain Hut','the keeper waves from the window',4);
     else if(G.res.food>=4&&G.res.water>=4){G.res.food-=4;G.res.water-=4;G.relic.lift=true;say('Mountain Hut','traded for lift gas · build the gas cell at home',9)}
     else say('Mountain Hut','the keeper wants 4 food and 4 water',6)}
+  else if(s.kind==='island'&&G.done.wrecks.every(Boolean)&&!G.done.logs){G.done.logs=true;say('The Lost Fleet','the islanders read the three logbooks · the crews are home at last',12);setTimeout(chime,700);setTimeout(chime,1500);setTimeout(chime,2300)}
   else if(s.kind==='island'){if(!G.done.island){G.done.island=true;say('Sky Island','you made it · the summit still waits for a flag',10);setTimeout(chime,700)}else say('Sky Island','the garden is quiet',4)}
   save()}
 function nearestItem(t){let best=null,bd=1e9;for(const it of items){if(!it.alive||it.t!==t)continue;const d=Math.hypot(it.x-F.x,it.z-F.z);if(d<bd){bd=d;best=it}}return best&&{x:best.x,z:best.z,top:best.y+25}}
@@ -426,7 +511,11 @@ function objective(){
   if(!G.up.gas)return{t:'Moor at home, build the gas cell',tgt:SITES.home};
   if(!G.done.island)return{t:'Reach the sky island',tgt:SITES.island,sub:'the jet stream blows east up there'};
   if(!G.done.flag)return{t:'Hook the cairn on the summit',tgt:{x:SUMMIT[0],z:SUMMIT[1],top:SUMMIT_Y+8}};
-  return{t:'Free flight',tgt:null}}
+  if(!G.up.winch)return{t:'Moor at home, build the steam winch',tgt:SITES.home,sub:'three lost airships lie smoking out there'};
+  const nw=G.done.wrecks.filter(Boolean).length;
+  if(nw<3){const w=nearestWreck();return{t:`Hook the lost strongboxes (${nw}/3)`,tgt:{x:w.x,z:w.z,top:w.gy+30},sub:w.hint}}
+  if(!G.done.logs)return{t:'Bring the logbooks to the sky island',tgt:SITES.island};
+  return{t:'Free flight',tgt:null,sub:'hunt deer, fish the shoals, chase the storm'}}
 
 /* ---------- flight state ---------- */
 const F={x:START[0],z:START[1],y:0,yaw:0,spd:0,vs:0,yr:0,thr:0,climb:0,wheel:0,low:0,wx:0,wz:0,gs:0,warnW:false,warnF:false};F.y=Math.max(H(F.x,F.z),WL)+55;
@@ -469,9 +558,10 @@ function drawPanel(){const x=ix,T=U.uT.value;x.fillStyle='#21160e';x.fillRect(0,
   x.textAlign='left';x.fillStyle='#ffc27a';x.font='700 30px system-ui';x.fillText(OBJ.t,34,370);
   if(OBJ.sub){x.fillStyle='#9a8a70';x.font='500 22px system-ui';x.fillText(OBJ.sub,34,400)}
   if(tg)for(let i=0;i<10;i++){x.fillStyle=dist>i*250?'#ffb35c':'#3a2a1e';x.fillRect(34+i*30,418,24,12)}
-  UPS.forEach((u,i)=>{x.fillStyle=G.up[u.k]?'#9be27a':'#3a2a1e';x.beginPath();x.arc(48+i*34,466,11,0,7);x.fill()});
-  iconRelic(x,'core',200,466,G.relic.core&&!G.up.engine);iconRelic(x,'lift',238,466,G.relic.lift&&!G.up.gas);
-  if(G.done.flag){x.fillStyle='#c0302a';x.fillRect(272,454,20,14);x.fillStyle='#8a7350';x.fillRect(270,454,3,26)}
+  UPS.forEach((u,i)=>{x.fillStyle=G.up[u.k]?'#9be27a':'#3a2a1e';x.beginPath();x.arc(46+i*28,466,10,0,7);x.fill()});
+  iconRelic(x,'core',226,466,G.relic.core&&!G.up.engine);iconRelic(x,'lift',262,466,G.relic.lift&&!G.up.gas);
+  if(G.done.flag){x.fillStyle='#c0302a';x.fillRect(292,454,20,14);x.fillStyle='#8a7350';x.fillRect(290,454,3,26)}
+  G.done.wrecks.forEach((w,i)=>{x.fillStyle=w?'#c9a25a':'#3a2a1e';x.fillRect(328+i*20,458,14,14)});
   // supplies
   const c=cap(),rows=[['wood',iconWood],['water',iconDrop],['food',iconFish]];
   rows.forEach(([k,ic],i)=>{const y=372+i*46,v=G.res[k],n=c[k],w=380/n,low=v<1.5&&Math.sin(T*8)>0;ic(x,600,y,0.9);
@@ -537,13 +627,13 @@ addEventListener('mouseup',e=>{if(e.button===0)mouseHeld=false});
 addEventListener('mousemove',e=>{if(document.pointerLockElement!==cvs)return;yaw-=e.movementX*0.0022;pitch=clamp(pitch-e.movementY*0.0022,-1.4,1.4)});
 addEventListener('keyup',e=>{if(e.code==='KeyH')horn(false)});
 addEventListener('keydown',e=>{keys.add(e.code);if(!desk)return;if(e.code==='KeyH')horn(true);if(e.code==='KeyC'){F.wheel=0;clickRudder()}
-  const n=['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);if(n>=0)buy(n)});addEventListener('keyup',e=>keys.delete(e.code));
+  const n=['Digit1','Digit2','Digit3','Digit4','Digit5','Digit6'].indexOf(e.code);if(n>=0)buy(n)});addEventListener('keyup',e=>keys.delete(e.code));
 if(navigator.xr){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{$('bvr').disabled=!ok;$('vrnote').textContent=ok?'Headset found.':'No VR headset found. Play on desktop, or open this page in the Quest browser.'}).catch(()=>{$('vrnote').textContent='WebXR is not available in this window.'})}
 else $('vrnote').textContent='This browser has no WebXR. Open the page in the Quest browser for VR.';
 $('bvr').onclick=async()=>{initAudio();AC&&AC.resume();try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});await renderer.xr.setSession(s);for(const c of ctrls){c.stickOk=false;if(c.held)release(c)}LA.th=0;desk=false;$('start').style.display='none';
   s.addEventListener('end',()=>{$('start').style.display='grid'})}catch(e){$('vrnote').textContent='Could not start VR: '+e.message}};
 $('bdesk').onclick=()=>{initAudio();AC&&AC.resume();desk=true;$('start').style.display='none';$('hud').style.display='block';$('cross').style.display='block';cvs.requestPointerLock?.()};
-window.__dbg={G,F,SITES,items,HK,pc:()=>ic.toDataURL(),look:(p,y)=>{pitch=p;yaw=y},set:o=>Object.assign(F,o),hold:v=>{mouseHeld=v}};
+window.__dbg={G,F,SITES,items,HK,WRECKS,STORM,deer,shoals,buy,onMoor,objective,board,drawBoard,pc:()=>ic.toDataURL(),look:(p,y)=>{pitch=p;yaw=y},set:o=>Object.assign(F,o),hold:v=>{mouseHeld=v}};
 say('AEROSTAT','hook wood from the clearings · hold the right trigger',9);
 
 /* ---------- field notes: hold X (left) or N, talk, and the note keeps a picture and the state below ---------- */
@@ -555,7 +645,7 @@ const notes=createFieldNotes({game:'aerostat',renderer,scene,camera,
     return{nearest:placeName(),map_xz:[Math.round(F.x),Math.round(F.z)],altitude_m:Math.round(F.y),above_ground_m:Math.round(F.y-Math.max(H(F.x,F.z),WL)),
       heading_deg:Math.round(((-F.yaw*180/Math.PI)%360+360)%360),ground_speed_kmh:Math.round(F.gs*3.6),wind_ms:r1(Math.hypot(F.wx,F.wz)),
       power_lever:r1(F.thr),climb_lever:r1(F.climb),wheel_turns:Math.round(F.wheel/(Math.PI*2)*100)/100,moored:moored?moored.name:'no',goal:OBJ.t,
-      supplies:{wood:r1(G.res.wood),water:r1(G.res.water),food:r1(G.res.food)},built:Object.keys(G.up).filter(k=>G.up[k]).join(', ')||'nothing',
+      supplies:{wood:r1(G.res.wood),water:r1(G.res.water),food:r1(G.res.food)},built:Object.keys(G.up).filter(k=>G.up[k]).join(', ')||'nothing',logbooks:G.done.wrecks.filter(Boolean).length,in_storm:Math.round(STORM.in*10)/10,
       hook:HK.ph,on_deck_xz:[r1(c.x),r1(c.z)],in_hands:ctrls.map(s=>s.held==='wheel'?'wheel':s.held===LT?'power lever':s.held===LA?'climb lever':'').filter(Boolean).join(', ')||'nothing'}}});
 notes.mountPanel($('fieldnotes'));
 window.__dbg.notes=notes;
@@ -573,7 +663,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
       if(!s.stickOk){if(Math.hypot(ax,ay)<0.2)s.stickOk=true;else{ax=0;ay=0}}
       s.c.getWorldPosition(O);D.set(0,0,-1).transformDirection(s.c.matrixWorld);
       if(right){if(Math.abs(ax)>0.15)stickYaw=-ax;if(Math.abs(ay)>0.15)stickClimb=-ay;
-        if(board.visible){ray.set(O,D);const h=ray.intersectObject(board)[0];if(h){const py=(1-h.uv.y)*560;boardHover=py<70?-1:clamp(Math.floor((py-70)/120),0,3)}
+        if(board.visible){ray.set(O,D);const h=ray.intersectObject(board)[0];if(h){const py=(1-h.uv.y)*560;boardHover=py<66?-1:clamp(Math.floor((py-66)/80),0,5)}
           s.line.visible=!!h;if(h)s.line.scale.z=h.distance;if(h&&edge(0)&&boardHover>=0){buy(boardHover);s.prev=b.map(x=>x.pressed);continue}}else s.line.visible=false;
         if(!s.held&&boardHover<0){hookHeld=pr(0);haveHand=true;hand.copy(O);hdir.copy(D)}}
       else{if(Math.abs(ay)<0.15)s.nArm=true;if(Math.abs(ay)>0.15&&!LT.held&&s.nArm!==false){const o=LT.th,n=clamp(o-ay*dt*0.6,-0.75,0.75);if(o!==0&&Math.sign(n)!==Math.sign(o)){LT.th=0;s.nArm=false;pulse(s,0.6,40);clickRudder()}else LT.th=n}
@@ -592,7 +682,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
       if(o!==0&&Math.sign(n)!==Math.sign(o)){n=0;dArm=false;clickRudder()}LT.th=n}
     stickClimb=keys.has('KeyR')?1:keys.has('KeyF')?-1:null;
     camera.getWorldPosition(hand);camera.getWorldDirection(hdir);
-    if(board.visible){ray.set(hand,hdir);const h=ray.intersectObject(board)[0];if(h&&(1-h.uv.y)*560>=70)boardHover=clamp(Math.floor(((1-h.uv.y)*560-70)/120),0,3)}
+    if(board.visible){ray.set(hand,hdir);const h=ray.intersectObject(board)[0];if(h&&(1-h.uv.y)*560>=66)boardHover=clamp(Math.floor(((1-h.uv.y)*560-66)/80),0,5)}
     hand.addScaledVector(hdir,0.4).add(tmp.set(0,-0.35,0));hookHeld=mouseHeld;haveHand=true}
   if(xr)horn(hornHeld);
   if(stickYaw)F.wheel=clamp(F.wheel+stickYaw*dt*2.5,-Math.PI*2.5,Math.PI*2.5);
@@ -608,7 +698,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
   F.spd+=(F.thr*vmax()-F.spd)*(1-Math.exp(-dt/6));
   const rud=clamp(F.wheel/(Math.PI*2),-1,1),tyr=rud*0.085*(0.35+0.65*Math.min(1,Math.abs(F.spd)/6));F.yr+=(tyr-F.yr)*(1-Math.exp(-dt/1.6));F.yaw+=F.yr*dt;
   const cl=ceil();let tvs=F.climb*4;if(tvs>0)tvs*=sm(cl,cl-40,F.y);F.vs+=(tvs-F.vs)*(1-Math.exp(-dt/2));F.y=Math.min(F.y+F.vs*dt,cl);
-  const [wx,wz]=windAt(F.x,F.y,F.z);F.wx+=(wx-F.wx)*(1-Math.exp(-dt/3));F.wz+=(wz-F.wz)*(1-Math.exp(-dt/3));
+  let [wx,wz]=windAt(F.x,F.y,F.z);if(STORM.in>0){const T=U.uT.value;wx+=STORM.in*7*Math.sin(T*0.9)*Math.sin(T*0.37);wz+=STORM.in*7*Math.cos(T*0.7)}F.wx+=(wx-F.wx)*(1-Math.exp(-dt/3));F.wz+=(wz-F.wz)*(1-Math.exp(-dt/3));
   const vx=-Math.sin(F.yaw)*F.spd+F.wx,vz=-Math.cos(F.yaw)*F.spd+F.wz;F.x+=vx*dt;F.z+=vz*dt;F.gs=Math.hypot(vx,vz);shipVel.set(vx,F.vs,vz);
   const gr=Math.max(H(F.x,F.z),WL),canopy=gr+(gr>WL+1&&gr<300&&desertF(F.x)<0.5?20:4),minY=canopy+3;F.low=clamp(1-(F.y-canopy)/14,0,1);
   F.scr=Math.max(0,(F.scr||0)-dt*2);if(F.y<minY){F.scr=Math.min(1,F.scr+dt*4+(minY-F.y)*0.3);F.y+=(minY-F.y)*(1-Math.exp(-dt*3));F.vs=Math.max(F.vs,0);F.spd*=Math.exp(-dt*0.6);if(R()<dt*2)creak();if(R()<dt*3)hapt(0.25,30)}
@@ -619,6 +709,7 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(0.05,(now-last)/1000);last=now
   if(SITES.home.blades)SITES.home.blades.rotation.z+=dt*0.6;
   // the hook
   if(haveHand)hookUpdate(dt,hand,hdir,hookHeld);
+  act2Update(dt);
   // items grow back
   for(const it of items)if(!it.alive&&it.resp>0){it.resp-=dt;if(it.resp<=0){it.alive=true;setInst(it,true);sparkle(it,true)}}
   // mooring
